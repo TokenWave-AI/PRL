@@ -46,6 +46,9 @@ SOURCE_FILES = (
 # --check-weight-update-equal: any tensor the sync missed) is off by orders of magnitude.
 MAX_LOGPROB_ABS_DIFF = 0.05
 MAX_TRAIN_ROLLOUT_KL = 0.01
+# A transform that rewrites trained tokens: those the policy did not sample carry rollout log prob 0, so the measured KL
+# rises with how much was rewritten (0.0116 in one small-edit smoke) without saying anything about the weights
+MAX_TRAIN_ROLLOUT_KL_REWRITTEN = 0.1
 # The judge profile of a transform: the smoke's preflight records it (for the record; configs/arms/
 # ota_judge.env)
 JUDGE_KEYS = ("PRL_JUDGE_API_BASE", "PRL_JUDGE_MODEL", "PRL_JUDGE_FALLBACK_MODELS",
@@ -204,7 +207,8 @@ def check_transform(run: Path, batches: tuple[int, ...], transform: str) -> dict
     assert check["transform"] == transform and check["trials"], check
     result = {"transform": transform, "transform_trials": len(trials), "transform_skipped": skipped,
               "transform_refused": refused,
-              "kept_token_share": round(after / before, 4), "pre_check_trials": len(check["trials"])}
+              "kept_token_share": round(after / before, 4), "pre_check_trials": len(check["trials"]),
+              "tokens_changed_trials": sum(1 for t in trials.values() if t["record"].get("tokens_changed"))}
     if "atlas" in transform.split(","):
         served = set()
         for (_, trial_dir), trial in trials.items():
@@ -339,6 +343,7 @@ def accept(run: Path, root: Path) -> dict:
         extra = preflight["extra_args"]
         staleness = int(extra[extra.index("--max-weight-staleness") + 1])
         assert staleness > 0, staleness
+    transformed = check_transform(run, (0, 1), transform) if transform != "none" else {"transform": "none"}
     updates = {}
     for step in (0, 1):
         lines = [line for line in log.splitlines() if f"'train/step': {step}" in line]
@@ -348,7 +353,8 @@ def accept(run: Path, root: Path) -> dict:
                                                     "train/train_rollout_kl"))
         # trainer and engine agree (the engine got the trainer's weights, under the same sampling settings)
         assert values["train/train_rollout_logprob_abs_diff"] < MAX_LOGPROB_ABS_DIFF, (step, values)
-        assert values["train/train_rollout_kl"] < MAX_TRAIN_ROLLOUT_KL, (step, values)
+        kl_limit = MAX_TRAIN_ROLLOUT_KL_REWRITTEN if transformed.get("tokens_changed_trials") else MAX_TRAIN_ROLLOUT_KL
+        assert values["train/train_rollout_kl"] < kl_limit, (step, values, kl_limit)
         if not staleness:  # one optimizer step per rollout: the policy it starts from is the one that sampled
             assert values["train/ppo_kl"] == 0 and values["train/pg_clipfrac"] == 0, (step, values)
     assert abs(updates[0]["train/kl_loss"]) < 1e-6, updates[0]  # a fresh run starts at the reference policy
@@ -359,7 +365,6 @@ def accept(run: Path, root: Path) -> dict:
         assert max(map(int, batches[1]["weight_versions"])) >= max(map(int, batches[0]["weight_versions"]))
     else:
         assert batches[0]["weight_versions"] != batches[1]["weight_versions"]
-    transformed = check_transform(run, (0, 1), transform) if transform != "none" else {"transform": "none"}
     # the algorithm, which find_smoke.py and the full launcher match (receipts without it are GRPO)
     return {"passed": True, "smoke_run": str(run), "source_hashes": preflight["source_hashes"], "batches": batches,
             "algorithm": settings.get("ADVANTAGE_ESTIMATOR", "grpo"), "async": staleness > 0, "updates": updates,

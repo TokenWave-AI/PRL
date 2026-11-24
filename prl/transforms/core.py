@@ -84,6 +84,9 @@ def _resolve(name: str) -> Callable[..., Any]:
     try:
         module = importlib.import_module(f"{PACKAGE}.{name}")
     except ModuleNotFoundError as exc:
+        if exc.name == PACKAGE:
+            raise ValueError(f"no package {PACKAGE!r}: run from the repository root (its {PACKAGE}/ folder must be "
+                             "importable)") from None
         if exc.name != f"{PACKAGE}.{name}":
             raise  # the transform's own imports
         raise ValueError(f"no transform {name!r}: {PACKAGE}/{name}.py not found; available: {available()}") from None
@@ -230,6 +233,10 @@ async def run(samples: list[Any], tokenizer: Any, args: Any = None, strict: bool
         return samples
     before = _trained(samples)
     start = _fingerprint(samples)
+    # the verifier's reward, before any function changes it: Miles reports rollout/episode_raw_reward (the pass rate)
+    # from metadata["raw_reward"] when the batch's samples carry it (every training sample does once a transform runs)
+    verifier = next(((s.metadata or {}).get("reward") for s in samples if (s.metadata or {}).get("reward") is not None),
+                    None)
     log: list[dict[str, Any]] = []
     calls: list[dict[str, Any]] = []
     tokens_changed = False
@@ -250,6 +257,10 @@ async def run(samples: list[Any], tokenizer: Any, args: Any = None, strict: bool
             call = fn(traj, **params) if inspect.iscoroutinefunction(fn) else asyncio.to_thread(fn, traj, **params)
             # Synchronous training waits for its slowest trial; a hung model call must not hold the whole step
             out = await asyncio.wait_for(call, timeout)
+            if timeout and time.time() - t0 > timeout * 1.05:  # wait_for could not act: the event loop was held
+                logger.warning("[prl] transform %s took %.0f s, past PRL_TRANSFORM_TIMEOUT (%.0f s): an async function "
+                               "blocks the event loop (a blocking call inside async def), holding the other trials",
+                               item, time.time() - t0, timeout)
             if out is not None and out is not traj:
                 raise TypeError(f"returned {type(out).__name__}; return the trajectory it was given, or None")
             entry["record"] = traj.record
@@ -334,6 +345,7 @@ async def run(samples: list[Any], tokenizer: Any, args: Any = None, strict: bool
         # Miles ships train_metadata only when the batch's first sample has it (train_data_conversion.py)
         s.train_metadata = s.train_metadata if s.train_metadata is not None else {}
         s.metadata["prl_transform"] = record
+        s.metadata.setdefault("raw_reward", verifier if verifier is not None else s.metadata.get("reward"))
     if trial_dir:
         try:
             (Path(trial_dir) / "transform.json").write_text(json.dumps(record, default=str) + "\n")

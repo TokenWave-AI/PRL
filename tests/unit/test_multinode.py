@@ -54,7 +54,7 @@ def _submit(site: str, **env: str) -> subprocess.CompletedProcess:
     ({"CHAIN": "download+convert+smoke", "SMOKE_ARM": MOE, "MODEL": "qwen3.6-35B-A3B"}, 2, "08:00:00"),
     ({"CHAIN": "train_eval", "ARM": MOE, "MODEL": "qwen3.6-35B-A3B", "PRL_RUN_ID": "x"}, 2, "96:00:00"),
     ({"CHAIN": "smoke_grpo", "TRANSFORM": "reroll_smoke"}, 1, "08:00:00"),
-    ({"CHAIN": "train_eval", "ARM": "ota_train_transform_reroll", "TRANSFORM": "x",
+    ({"CHAIN": "train_eval", "ARM": "ota_train_transform_reroll", "TRANSFORM": "reroll_smoke",
       "PRL_RUN_ID": "x"}, 1, "168:00:00"),
 ])
 def test_pjm_asks_for_the_arms_nodes(env: dict, nodes: int, elapse: str) -> None:

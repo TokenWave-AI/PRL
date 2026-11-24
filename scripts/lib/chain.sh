@@ -42,7 +42,9 @@ in_arm() {
   env -i PATH=/usr/bin:/bin HOME="$HOME" PRL_ROOT="$PRL_ROOT" PRL_SITE="$PRL_SITE" MODEL="${MODEL:?}" TRANSFORM="${TRANSFORM:-}" \
     ALGO="${ALGO:-grpo}" PRL_RUN_ID="${PRL_RUN_ID:-}" JOB_ID="${JOB_ID:-0}" PJM_SSD_DIR="${PJM_SSD_DIR:-}" \
     ${PRL_EXT:+PRL_EXT="$PRL_EXT"} ${PRL_SCRATCH:+PRL_SCRATCH="$PRL_SCRATCH"} bash -c 'set -a
-    source "configs/sites/$PRL_SITE.env"; source configs/arms/common_ota_single_node.env; source "configs/arms/$0.env"
+    # an arm that refuses its settings (return 1, e.g. an algorithm it does not support) fails the caller
+    source "configs/sites/$PRL_SITE.env"; source configs/arms/common_ota_single_node.env
+    source "configs/arms/$0.env" || exit 1
     set +a; eval "$1"' "$arm" "$script" "$@"
 }
 
@@ -188,7 +190,8 @@ run_step() {
     smoke_contract "$ARM"
     start_workers "$ARM"
     bash $T/grpo_smoke.sh
-    PRL_SMOKE_JOB=$JOB_ID bash $T/grpo_acceptance.sh ;;
+    # the arm's own run directory (an arm of another algorithm names it differently)
+    PRL_SMOKE_JOB=$JOB_ID PRL_SMOKE_RUN=$(arm_setting RUN_DIR "$ARM") bash $T/grpo_acceptance.sh ;;
   smoke_ppo)
     sandbox
     : "${PRL_RUN_ID:?the PPO smoke needs PRL_RUN_ID}"
@@ -264,7 +267,8 @@ run_chain() {
   # when the job script ends: a step failing early lost its error from the log, the scheduler's own output kept it);
   # at most 5 s, in case a background process still holds the pipe
   trap 'archive_job_trials; exec >&- 2>&-; for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 '"$tee_pid"' 2>/dev/null || break; sleep 0.5; done' EXIT
-  trap 'exit 143' TERM  # so that the EXIT trap also runs when the scheduler stops the job
+  # so that the EXIT trap also runs when the scheduler stops the job (a cancel or the time limit), with a line that says so
+  trap 'echo "[chain] job ${JOB_ID:-?} stopped by the scheduler (SIGTERM: cancelled or out of time) at $(date -u +%FT%TZ)"; exit 143' TERM
   echo "[$PRL_SITE] job $JOB_ID chain $PRL_CHAIN on $(hostname) at $(date); scratch $PRL_SCRATCH"
   nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
   local s

@@ -128,8 +128,42 @@ def test_a_skip_names_its_reason_and_a_reroll_needs_its_arm_in_a_job(fixture, tm
                                               "skipped": []}]}
 
     monkeypatch.setattr(check, "check", rerolls)
+    monkeypatch.setenv("PRL_TRANSFORM_CHECK_OUT", str(tmp_path / "out2"))  # a check wants an empty directory
     assert check.main() == 0  # no EXTRA_ARGS: the try on recorded trials, outside a job
+    monkeypatch.setenv("PRL_TRANSFORM_CHECK_OUT", str(tmp_path / "out3"))
     monkeypatch.setenv("EXTRA_ARGS", "--use-tis")
     assert check.main() == 1 and "ARM=ota_train_transform_reroll" in capsys.readouterr().err
     monkeypatch.setenv("EXTRA_ARGS", "--custom-reward-post-process-path prl.algo.added_rewards.group_rewards")
     assert check.main() == 0
+
+
+def test_the_check_refuses_a_used_output_directory_and_the_launchers_name(monkeypatch, tmp_path, capsys):
+    from prl.transforms import check
+    monkeypatch.delenv("PRL_TRANSFORM", raising=False)
+    monkeypatch.setenv("TRANSFORM", "atlas")  # the quick start's name, not the check's
+    assert check.main() == 1 and "the check reads PRL_TRANSFORM" in capsys.readouterr().err
+    monkeypatch.delenv("TRANSFORM")
+    monkeypatch.setenv("PRL_TRANSFORM", "reroll_smoke")
+    monkeypatch.setenv("MODEL_HF_DIR", str(tmp_path))
+    (tmp_path / "out").mkdir()
+    (tmp_path / "out" / "summary.json").write_text("{}")
+    monkeypatch.setenv("PRL_TRANSFORM_CHECK_OUT", str(tmp_path / "out"))
+    assert check.main() == 1 and "is not empty" in capsys.readouterr().err
+
+
+def test_a_jobs_own_check_directory_is_replaced_for_the_next_job_of_a_relay(monkeypatch, tmp_path):
+    from prl.transforms import check
+
+    async def passes(*_args, **_kwargs):
+        return {"transform": "reroll_smoke", "trials": []}
+
+    monkeypatch.setattr(check, "check", passes)
+    monkeypatch.setattr(check, "Tokenizer", lambda _: CharTokenizer())
+    monkeypatch.setenv("PRL_TRANSFORM", "reroll_smoke")
+    monkeypatch.setenv("MODEL_HF_DIR", "unused")
+    monkeypatch.delenv("PRL_TRANSFORM_CHECK_OUT", raising=False)
+    monkeypatch.setenv("RUN_DIR", str(tmp_path))
+    (tmp_path / "transform_check").mkdir()
+    (tmp_path / "transform_check" / "stale.json").write_text("{}")  # the previous job's
+    assert check.main() == 0
+    assert not (tmp_path / "transform_check" / "stale.json").exists()

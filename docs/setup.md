@@ -45,6 +45,15 @@ dependencies, the tasks (728 training + 70 TB-dev), the weights and their Megatr
   rejected` (its tokens did not match the inference server's; `exhausted`: its group is replaced).
 - A job you cancel leaves its open sandboxes running until they expire, at most 30 min after their last renewal
   (`sandbox_timeout_secs` in `HARBOR_ENV_KWARGS`, `configs/arms/common_ota.env`).
+- **Resources of a full run** (Qwen3.5-9B, 68 updates of 32 x 8): about 117 GB per Megatron checkpoint (`ckpt/`;
+  training keeps the newest and `PRL_KEEP_ITERS`, a smoke's stays: once it has passed, delete
+  `$PRL_EXT/runs/grpo_ota_train_smoke_<job>/ckpt` and keep the rest, its `acceptance.json` is the receipt), up to `PRL_TRIAL_CONCURRENCY` (64) sandboxes at once, then 16 for
+  the TB-dev evaluation; a transform that asks the judge once per trajectory makes about 17,400 requests.
+- **Stop, resume, start over**: a job stopped by the scheduler logs `[chain] job <id> stopped by the scheduler`;
+  the same command goes on from the last checkpoint. A run stopped before its first checkpoint, or stopped twice at
+  the same one, is refused next time (`[relay] no new checkpoint ...`): once the cause is fixed, submit again with
+  `PRL_RELAY_RESET=1`. A new `PRL_RUN_ID` starts a new run. Templates and task images stay until you delete them
+  in the sandbox service and the registry ([`sandboxes.md`](sandboxes.md)).
 - `DRY_RUN=1` prints the scheduler command and submits nothing; `ELAPSE=hh:mm:ss` sets a job's time limit and
   `QUEUE=<queue>` its queue (PBS) or resource group (PJM), e.g. a short debug queue for the quicker first try, with
   `ELAPSE` within its limit (`ELAPSE=01:00:00` is enough when the image is already pulled: below). A job stopped by its
@@ -61,7 +70,7 @@ dependencies, the tasks (728 training + 70 TB-dev), the weights and their Megatr
   `[prl] step weights: ...` (one line per training rank) counts samples, a trajectory split by the context summary being several, and step weights only, not masks; its last count,
   `with subgroup advantage spans`, is the original trajectories scored against their reroll siblings from a branch point on (with `verified`, only those a branch beat).
 - The pass rate of the trajectories is `rollout/episode_raw_reward`; `rollout/raw_reward_unfiltered` counts samples (a branch, a split trajectory's parts).
-- The TB-dev score is `eval/heldout` in the evaluation's `train.log`. From the trials: `python3 scripts/tools/tbdev_score.py --samples 8 <the eval's harbor_trials>`.
+- The TB-dev score is `eval/heldout` in the evaluation's `train.log`. From the trials: `python3 scripts/tools/tbdev_score.py --samples 8 <the eval's harbor_trials or harbor_trials.tar>` (a finished job packs its trials into the tar).
   A trial that the sandbox service failed runs again, up to 2 more times, and `--samples` leaves the failed attempts out; `PRL_EVAL_SANDBOX_RETRIES=0` scores such a trial 0, as
   TB-dev's own scoring does, and `--drop-sandbox-failures` compares with such an evaluation.
 
@@ -84,7 +93,8 @@ dependencies, the tasks (728 training + 70 TB-dev), the weights and their Megatr
   The registry credentials are needed only there; the cluster needs the sandbox key and the judge key.
 - SingularityCE, or login nodes unlike the compute nodes (another CPU, Python < 3.10): the commented settings under
   "Only for some sites" in `configs/sites/example.env`.
-- No scheduler inside another scheduler's allocation: add `FOREGROUND=1`; that scheduler sets the time limit (`ELAPSE`
+- No scheduler inside another scheduler's allocation: a site profile with `PRL_SCHEDULER=local` (only its launcher
+  reads it) and `FOREGROUND=1`; that scheduler sets the time limit (`ELAPSE`
   and `AFTER` do not apply), e.g. `sbatch -N 1 --gpus 4 --wrap "PRL_SITE=<site> FOREGROUND=1 bash scripts/quickstart.sh"`,
   or `echo "cd $PWD && PRL_SITE=<site> FOREGROUND=1 bash scripts/quickstart.sh" | qsub -l select=1 -l walltime=168:00:00`.
 - Another scheduler: its own `scripts/<scheduler>/{submit.sh,job.sh}`, about 30 lines each (copy `scripts/pbs/`).

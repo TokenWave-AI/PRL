@@ -41,6 +41,7 @@ the step: the prompt and the typed command too, so a pattern taken from the comm
 |---|---|
 | `step.mask()` | this step leaves the loss (under PPO the critic does not learn it either) |
 | `step.weight = w` | this step's advantage × w. In GRPO a successful trajectory has A ≥ 0 and a failed one A ≤ 0, so a negative w reverses the direction |
+| `step.weight = 0` vs `step.mask()` | both take the step out of the gradient; a masked step also leaves the trainable-token count (`trained tokens` in the check) and, under PPO, the critic's targets |
 | `step.weight_text(text, w, every=False)` | only the tokens of this text get w, the rest of the step keeps `step.weight`. `text` must occur exactly once in the step's output (`every=True`: every occurrence); a command's keystrokes from `step.command` are found as the reply writes them (JSON-escaped). Not in the same call as a rewrite |
 
 In a chain, a function gets the steps as the one before left them: `step.weight = w` replaces an earlier weight,
@@ -51,7 +52,7 @@ In a chain, a function gets the steps as the one before left them: `step.weight 
 | | |
 |---|---|
 | `step.edit_thinking(old, new)` | replace `old` (which must occur exactly once) with `new` in the reasoning |
-| `step.set_thinking(text)`, `step.set_command({...})`, `step.set_terminal("...")` | replace the whole reasoning, action or terminal output |
+| `step.set_thinking(text)`, `step.set_command({...})`, `step.set_terminal("...")` | replace the whole reasoning, action or terminal output. `set_command` writes what it is given and does not check it against the harness's format (Terminus-2: the dict above); `rewrite` checks its teacher's with the harness's parser |
 | `step.delete()` | delete this turn and the terminal output after it (not the last turn) |
 | `traj.reward = r` | change the reward (under GRPO it is normalized with the rest of the group: turn every failure of a group into a success and the group has no signal left) |
 
@@ -62,7 +63,7 @@ In a chain, a function gets the steps as the one before left them: `step.weight 
   drift.
 - A trajectory that the context summary split into several parts (`len(traj.samples) > 1`) cannot be rewritten.
 
-### Branches (implemented)
+### Branches
 
 `step.reroll(n=1, credit="member", hint=None)`: after your function returns, the framework opens `n` new sandboxes
 (branches) for this step. Each runs the commands before this step for real, in order (the rewritten ones, if there are
@@ -78,7 +79,7 @@ reroll agent adds it to the policy's request, so the branch's Harbor `trajectory
 - A trajectory can branch at several steps (call `reroll` on each), at most 16 times each.
 - The original trajectory trains as usual (its masks and weights apply; a rewrite of the prefix goes into the replay
   only, the original stays as it was).
-- Limits: no branch at or after a rewritten step; not for trajectories split by the context summary (`traj.split`:
+- Limits: the rerolled step and the steps after it cannot be rewritten (a rewrite before it goes into the replay); not for trajectories split by the context summary (`traj.split`:
   check it first, a reroll on one raises); only one transform of a chain may ask for branches. Step 0 is allowed: its
   branches replay nothing, each is one more trajectory from the start (the branch template's `min_step` and
   `hint_reroll` leave it out).
@@ -127,7 +128,8 @@ k = await ask(prompt, check=fn)     # prompt is a string or a list of messages
 
 To look at the recorded trajectories in a REPL, as your function gets them:
 `from prl.transforms.check import load_trajectories; trajs = load_trajectories("tokenizer")` (the tokenizer directory
-of Quick start step 2), then e.g. `trajs[0].steps[1].command`, `trajs[0].steps[1].terminal`, `trajs[0].split`.
+of the README's ②, Try it on recorded trajectories), then e.g. `trajs[0].steps[1].command`, `trajs[0].steps[0].terminal`,
+`trajs[0].split`.
 
 ## 3. Branch template
 
@@ -157,7 +159,7 @@ gave its own.
 | `teacher` | a teacher reads the trajectory and picks a step, possibly after small edits to the steps before it (= `rewrite` with `added="reroll"`) |
 | `first_bad` | the first bad step the judge marks |
 | `surprisal` | the step that surprised the policy most: the highest mean −logprob of its sampled tokens (an approximation of the entropy); parameter `top` |
-| `entropy`, `post_tool_entropy` (later) | the true token entropy (FR3E); steps where the entropy rises after a tool output (ARPO). They need top-k logprobs from the inference server |
+| `entropy`, `post_tool_entropy` (planned) | the true token entropy (FR3E); steps where the entropy rises after a tool output (ARPO). They need top-k logprobs from the inference server |
 
 ### allocate: how many times
 
@@ -183,7 +185,7 @@ Example: a group of 8, 2 of them successful. A failed trajectory τ branches at 
 | `member` (default) | the branch is one more member of the group, normalized with everyone | the group mean goes from 0.25 to 0.33; all of τ's steps (the first 4 too) are still pushed down as a whole; the other 7 are pushed down a little too |
 | `subgroup` | the branch is compared only with those from the same start: τ from step 5 on, plus the other branches at that step. If the siblings all score the same, τ's advantage from that step on is 0 (it is compared only with the alternatives, no longer pushed by the whole outcome) | τ after step 5 is pushed down, the branch is pushed up; τ's first 4 steps keep their group advantage; the other 7 are not affected |
 | `verified` | when a branch scores more than τ (the state before the step could still succeed): as `subgroup`, and τ's steps before the step get advantage 0 (not blamed); when no branch does, τ keeps its group advantage throughout | τ's first 4 steps are no longer pushed down; after step 5 τ is pushed down and the branch up. If the branches fail too: τ is pushed down as in GRPO, the branches get advantage 0 |
-| `value` (later) | estimate the step's value as the mean score of every continuation from the same start, and weight the original trajectory's steps by it (the idea of VinePPO / FR3E) | — |
+| `value` (planned) | estimate the step's value as the mean score of every continuation from the same start, and weight the original trajectory's steps by it (the idea of VinePPO / FR3E) | — |
 
 Trade-offs: `member` is simple and verified, but a branch starts with a prefix it got for free and is not fully
 comparable with trajectories run from the start. `subgroup` compares the same state with different moves, so the
@@ -226,13 +228,14 @@ from the critic).
 
 ## 5. Settings
 
-In a job, set them in the site profile (`configs/sites/<site>.env`) or an arm: the job does not see the
-environment of the shell that submits it, apart from `TRANSFORM` and `PRL_TRANSFORM_ARGS`.
+In a job, set them in the site profile (`configs/sites/<site>.env`) or an arm: a PBS or PJM job does not see the
+environment of the shell that submits it, apart from `TRANSFORM` and `PRL_TRANSFORM_ARGS` (a `local` site's job, a
+child of that shell, does). A setting for every run, e.g. `PRL_EVAL_SANDBOX_RETRIES`, belongs in the site profile.
 
 | Environment variable | Default | |
 |---|---|---|
-| `PRL_TRANSFORM` | none | a name, or a chain joined by `+` (or commas) |
-| `PRL_TRANSFORM_ARGS` | none | JSON; per name in a chain |
+| `PRL_TRANSFORM` | none | a name, or a chain joined by `+` (the launchers' `TRANSFORM` is the same setting) |
+| `PRL_TRANSFORM_ARGS` | none | JSON: `{"param": value}` for one function, `{"name": {"param": value}}` per name in a chain |
 | `PRL_TRANSFORM_TIMEOUT` | 1800 | seconds allowed on one trajectory |
 | `PRL_TRANSFORM_MAX_FAILURES` | 32 | failures in a row that stop training (0: never) |
 | `PRL_REROLL_TIMEOUT` | 0 (no limit) | seconds allowed for one branch; a branch that takes longer is not added |

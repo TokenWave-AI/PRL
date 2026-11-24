@@ -8,8 +8,8 @@ request and answer are in ``<trial_dir>/atlas_labels.json``; the critical steps 
 (numbered from 1, as in the judge's prompt and atlas_labels.json; ``step.index`` counts from 0).
 
 ``select="random"`` is the control for the judge's choice: no judge call, and random steps stand in for the critical
-ones. They hold about ``keep_tokens`` of the trial's trained tokens: the default 0.317 is the share a signed ATLAS run of
-ours kept (its critical steps were 22.8% of the steps), so the control trains as many tokens, not as many steps
+ones. They hold about ``keep_tokens`` of the trial's trained tokens: the default 0.317 is the share an ATLAS run of ours
+kept (`select="judge"`; its critical steps were 22.8% of the steps), so the control trains as many tokens, not as many steps
 (critical steps are longer than average). The steps are drawn in an order fixed by
 ``seed`` and the trial directory's name, each taken while it brings the share closer to ``keep_tokens``; the first that
 would not ends the draw (no preference for short steps), and at least one step is kept. The metrics are the judge's

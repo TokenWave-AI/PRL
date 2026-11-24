@@ -75,6 +75,7 @@ async def _reroll(input: GenerateFnInput, result: GenerateFnOutput, pristine: An
             # the branch's own reward is its group member's or its subgroup's
             s.reward = samples[0].reward
             s.metadata = {**s.metadata, "reward": samples[0].metadata.get("reward"), "prl_reroll": outcome,
+                          "raw_reward": samples[0].metadata.get("raw_reward", samples[0].metadata.get("reward")),
                           "prl_reroll_of": request["anchors"][0].get("trial_dir")}
             s.train_metadata = {**(getattr(s, "train_metadata", None) or {}), "group_reward": outcome["reward"],
                                 "added_id": f"reroll:{outcome['step']}:{outcome['branch']}",

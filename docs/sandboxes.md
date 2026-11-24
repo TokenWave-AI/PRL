@@ -24,7 +24,7 @@ On another machine than the cluster, set `PRL_EXT` to a directory there, with th
 (or set `E2B_API_KEY_FILE` and `PRL_REGISTRY_CREDENTIALS_FILE` too), and copy `$PRL_EXT/task_snapshots` to the cluster's
 `PRL_EXT` afterwards. `PRL_SANDBOX_SMOKE_ONLY=1` builds only the 8 tasks of the framework smoke (about 10 minutes; all 798
 take hours). It stops at the first task that fails; run it again to go on with the tasks that have no template yet.
-Docker keeps its build cache (`docker builder prune` frees it).
+Docker keeps its build cache (`docker builder prune` frees it; on a shared machine it clears other users' cache too).
 
 What it does, with the tools it calls (each usable alone):
 

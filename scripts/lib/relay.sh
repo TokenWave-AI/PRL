@@ -55,7 +55,8 @@ relay_begin() {
   # A successor job may start whatever its predecessor's exit status. A chain that stopped advancing has a
   # deterministic failure: stop it here instead of repeating it in every remaining job.
   if [ "$prev" = "$latest" ] && [ "${PRL_RELAY_RESET:-0}" != 1 ]; then
-    echo "[relay] no new checkpoint since the previous job (still iteration $latest); stopping the chain" >&2
+    echo "[relay] no new checkpoint since the previous job (still iteration $latest); stopping the chain. When the" \
+         "cause is fixed (or the job was only cancelled before its first save), submit again with PRL_RELAY_RESET=1" >&2
     return 1
   fi
   echo "[relay] $run: starting after iteration $latest"

@@ -25,6 +25,18 @@ for v in PRL_RELAY_RESET PRL_RESUME_DATA_FROM_PREVIOUS; do [ -n "${!v:-}" ] && v
 # a chain of transforms as "a+b": pjsub -x and qsub -v split the variables on commas (prl/transforms/core.py
 # reads both)
 [[ "${TRANSFORM:-}" != *,* ]] || { echo "TRANSFORM=$TRANSFORM: write a chain as ${TRANSFORM//,/+}" >&2; exit 1; }
+# a run id names directories and travels in -v / -x: ASCII letters, digits, ".", "_" and "-" only
+[[ -z "${PRL_RUN_ID:-}" || $PRL_RUN_ID =~ ^[A-Za-z0-9._-]+$ ]] ||
+  { echo "PRL_RUN_ID=$PRL_RUN_ID: use letters, digits, '.', '_' and '-' only" >&2; exit 1; }
+case ${TRANSFORM:-} in *,*) echo "TRANSFORM=$TRANSFORM: join a chain with + (TRANSFORM=${TRANSFORM//,/+})" >&2; exit 1 ;; esac
+for t in ${TRANSFORM:+${TRANSFORM//+/ }}; do [ -f "transforms/$t.py" ] || { echo "no transforms/$t.py (TRANSFORM=$TRANSFORM)" >&2; exit 1; }; done
+if [ -n "${PRL_TRANSFORM_ARGS:-}" ] && command -v python3 >/dev/null; then
+  python3 -c 'import json, sys; v = json.loads(sys.argv[1]); assert isinstance(v, dict), "not a JSON object"' \
+    "$PRL_TRANSFORM_ARGS" 2>/dev/null || { echo "PRL_TRANSFORM_ARGS is not a JSON object: $PRL_TRANSFORM_ARGS" >&2; exit 1; }
+fi
+# one params file per submission: a job reads it when it starts, so a later submission of the same run must not
+# overwrite the one a queued job will read
+args_file=transform_args_$(date -u +%Y%m%dT%H%M%S)_$$.json
 elapse=02:00:00
 if has prepare; then elapse=04:00:00; fi  # the Harbor clone and the dataset download
 record=$PRL_EXT/submissions/${PRL_SITE}_${CHAIN//+/_}_${MODEL}_$(date -u +%Y%m%d%H%M)
@@ -35,7 +47,7 @@ if has smoke_grpo || has smoke_ppo; then
   vars=$vars,ARM=${ARM:-ota_train_smoke_transform},TRANSFORM=${TRANSFORM:?the smoke runs a transform}
   if has smoke_ppo; then vars=$vars,ALGO=ppo,PRL_RUN_ID=${PRL_RUN_ID:?}; fi
   # the transform's parameters too, when given (a smoke of a new code path of it, e.g. rewrite's mask_new)
-  [ -n "${PRL_TRANSFORM_ARGS:-}" ] && vars=$vars,PRL_TRANSFORM_ARGS_FILE=$record/transform_args.json
+  [ -n "${PRL_TRANSFORM_ARGS:-}" ] && vars=$vars,PRL_TRANSFORM_ARGS_FILE=$record/$args_file
   elapse=08:00:00
 fi
 if has smoke; then
@@ -78,7 +90,7 @@ if has train_eval; then
     vars=$vars,PRL_SMOKE_RUN=$smoke
   fi
   if [ -n "${TRANSFORM:-}" ]; then
-    vars=$vars,TRANSFORM=$TRANSFORM,PRL_TRANSFORM_ARGS_FILE=$record/transform_args.json  # JSON has commas
+    vars=$vars,TRANSFORM=$TRANSFORM,PRL_TRANSFORM_ARGS_FILE=$record/$args_file  # JSON has commas
   fi
   elapse=168:00:00
 fi
@@ -88,16 +100,24 @@ nodes=1 arms=()
 if has smoke; then arms+=("$SMOKE_ARM"); fi
 if has smoke_grpo || has smoke_ppo; then arms+=("${ARM:-ota_train_smoke_transform}"); fi
 if has train_eval; then arms+=("$ARM"); fi
-for a in "${arms[@]}"; do n=$(arm_setting NNODES "$a"); [ "${n:-1}" -le "$nodes" ] || nodes=$n; done
+for a in "${arms[@]}"; do
+  # an arm that refuses these settings (an algorithm it does not support, a missing variable) stops the submission
+  # here, not after the job queued; the PPO smoke's arm needs its job's PRL_PPO_SMOKE_ROLLOUTS and is not checked
+  if ! n=$(arm_setting NNODES "$a"); then
+    has smoke_ppo && continue
+    echo "ARM $a does not accept ALGO=$ALGO TRANSFORM=${TRANSFORM:-} (the message above)" >&2; exit 1
+  fi
+  [ "${n:-1}" -le "$nodes" ] || nodes=$n
+done
 
 submit_job() {
   local cmd=("$@")
   if [ "${DRY_RUN:-0}" = 1 ]; then printf '%q ' "${cmd[@]}"; echo; return 0; fi
   mkdir -p "$record" "$PRL_EXT/logs"
-  printf '%s' "${PRL_TRANSFORM_ARGS:-}" > "$record/transform_args.json"
+  printf '%s' "${PRL_TRANSFORM_ARGS:-}" > "$record/$args_file"
   # shellcheck disable=SC2046  # one file per transform of the chain
   { date -u +%FT%TZ; printf '%q ' "${cmd[@]}"; echo; [ -n "${TRANSFORM:-}" ] && sha256sum $(printf 'transforms/%s.py ' \
-    ${TRANSFORM//+/ }) "$record/transform_args.json"; [ -d transforms/rewrite_prompts ] && sha256sum transforms/rewrite_prompts/*.md; } \
+    ${TRANSFORM//+/ }) "$record/$args_file"; [ -d transforms/rewrite_prompts ] && sha256sum transforms/rewrite_prompts/*.md; } \
     > "$record/settings.txt"
   "${cmd[@]}" | tee -a "$record/jobs.txt"
 }

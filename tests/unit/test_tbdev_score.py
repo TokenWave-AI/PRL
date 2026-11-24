@@ -63,3 +63,13 @@ def test_the_scorer_knows_the_same_sandbox_failures() -> None:
     value = next(node.value for node in tree.body if isinstance(node, ast.Assign)
                  and getattr(node.targets[0], "id", None) == "SANDBOX_FAILURES")
     assert ast.literal_eval(value) == SANDBOX_FAILURES
+
+
+def test_a_packed_trial_directory_scores_the_same(tmp_path: Path) -> None:
+    import tarfile
+    trials = tmp_path / "harbor_trials"
+    _trial(trials, "a", 0, 1.0)
+    _trial(trials, "a", 1, 0.0)
+    with tarfile.open(tmp_path / "harbor_trials.tar", "w") as tar:
+        tar.add(trials, arcname="harbor_trials")
+    assert _score(str(trials)) == _score(str(tmp_path / "harbor_trials.tar"))

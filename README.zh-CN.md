@@ -153,6 +153,8 @@ PRL_SITE=mysite TRANSFORM=atlas bash scripts/quickstart.sh
 | **Reroll** | | |
 | 策略从教师选定步重来 | `rewrite`（`added="reroll"`） | 52.59% |
 
+不带 transform 的几行，用快速开始的站点配置复现：基座 `CHAIN=eval_base`，GRPO `CHAIN=train_eval ARM=ota_train_full_noturncap_b32 PRL_RUN_ID=grpo`，PPO 先跑一次 `CHAIN=smoke_ppo TRANSFORM=atlas PRL_RUN_ID=ppo_smoke`（烟测要带一个 transform，收据之后对任何 transform 都有效），再 `CHAIN=train_eval ARM=ota_train_full_ppo_b32 ALGO=ppo PRL_RUN_ID=ppo`（都用 `bash scripts/submit.sh` 提交；GRPO 用快速开始那次烟测的收据）。
+
 Reweight、Rewrite、Reroll 三层都能在完整训练里跑通；教师的改写和分支怎么用好还有很大探索空间，欢迎大家在此基础上开发更多玩法。
 
 <!-- 同步训练的 reroll 评测完后补在 Reroll 下面。 -->
@@ -223,7 +225,7 @@ PRL_SITE=mysite bash scripts/quickstart.sh                 # 在集群上，同�
 **可选项**（第 6、8 步）：
 
 - 换 transform：`TRANSFORM=atlas`（`transforms/` 里的任意一个，包括你自己写的，见下）；默认是 signed ATLAS，结果表里的 58.09%，判官用它的 arm 设的 reasoning effort low（`PRL_JUDGE_EXTRA_BODY`；58.09% 那次用的是 gpt-6.1-sol）。
-- 改参数：`PRL_TRANSFORM_ARGS='{"other_weight": 0.3}'`；换算法：`ALGO=reinforce_plus_plus`（`ALGO=ppo` 要先跑它自己的烟测，见 [`CONTRIBUTING.md`](CONTRIBUTING.md)）；串联：`TRANSFORM=rewrite+atlas`（按顺序执行；用 `+` 不用逗号，因为提交命令按逗号切分变量），参数按名字给：`PRL_TRANSFORM_ARGS='{"atlas": {"other_weight": 0.3}}'`。
+- 改参数：`PRL_TRANSFORM_ARGS='{"other_weight": 0.3}'`；换算法：`ALGO=reinforce_plus_plus`（`ALGO=ppo` 要先跑它自己的烟测，见 [`CONTRIBUTING.md`](CONTRIBUTING.md)，并且要换一个 transform：默认的 signed ATLAS 只支持 GRPO 和 REINFORCE++）；串联：`TRANSFORM=rewrite+atlas`（按顺序执行；用 `+` 不用逗号，因为提交命令按逗号切分变量），参数按名字给：`PRL_TRANSFORM_ARGS='{"atlas": {"other_weight": 0.3}}'`。
 - 看哪里：每条轨迹在 run 的 `train.log` 里有一行 `[prl] transform <名字> on <轨迹>: ...`；轨迹的通过率是 `rollout/episode_raw_reward`，TB-dev 分数是评测 `train.log` 里的 `eval/heldout`。日志和用 trial 重新打分的详细说明见 [`docs/setup.md`](docs/setup.md#reading-a-run)。
 - 完整训练到时限被停掉的话，再运行同一条命令会接着跑。
 

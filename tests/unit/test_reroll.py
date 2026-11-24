@@ -145,7 +145,6 @@ def test_several_steps_branch_n_times_each(use):
     lambda traj: traj.steps[1].reroll(0),
     lambda traj: traj.steps[1].reroll(17),
     lambda traj: traj.steps[1].reroll(1, "group"),
-    lambda traj: traj.steps[1].reroll(1, "verified", hint=""),
     lambda traj: traj.steps[1].reroll(1, "verified", hint="x" * 2001),
     lambda traj: traj.steps[1].reroll(1, "verified", hint=3),
     lambda traj: (traj.steps[2].edit_thinking("done", "not yet"), traj.steps[1].reroll()),

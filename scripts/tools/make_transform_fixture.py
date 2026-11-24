@@ -54,6 +54,8 @@ def _runs(mask: list[int]) -> list[tuple[int, int, int]]:
 def main() -> None:
     from tokenizers import Tokenizer
 
+    if len(sys.argv) < 4 or any(":" not in spec for spec in sys.argv[3:]):
+        raise SystemExit(__doc__)  # the usage: every BATCH.pt names its trials
     out, tokenizer, *specs = sys.argv[1:]
     tok = Tokenizer.from_file(tokenizer)
 

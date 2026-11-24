@@ -77,8 +77,11 @@ def test_quickstart_submits_signed_atlas_in_one_job(built: Path) -> None:
 def test_quickstart_follows_the_sandboxes_built(tmp_path: Path) -> None:
     (tmp_path / "ext" / "private").mkdir(parents=True)
     (tmp_path / "ext" / "private" / "judge_api_key").write_text("k\n")
-    none = _run(["bash", "scripts/quickstart.sh"], tmp_path, PRL_SITE="_test_qs_pbs", DRY_RUN="1")
+    none = _run(["bash", "scripts/quickstart.sh"], tmp_path, PRL_SITE="_test_qs_pbs")
     assert none.returncode != 0 and "no sandboxes yet" in none.stderr and "build_sandboxes.sh" in none.stderr
+    # a dry run before any sandbox still shows the full run's command: a profile can be checked first
+    dry = _run(["bash", "scripts/quickstart.sh"], tmp_path, PRL_SITE="_test_qs_pbs", DRY_RUN="1")
+    assert dry.returncode == 0 and "no sandboxes yet" in dry.stderr and "train_eval" in dry.stdout, dry.stderr
     _sandboxes(tmp_path, ready=8)  # PRL_SANDBOX_SMOKE_ONLY=1: the smoke's 8 only, so the transform's smoke on them
     tried = _run(["bash", "scripts/quickstart.sh"], tmp_path, PRL_SITE="_test_qs_pbs", DRY_RUN="1")
     assert tried.returncode == 0, tried.stderr
@@ -92,6 +95,12 @@ def test_quickstart_follows_the_sandboxes_built(tmp_path: Path) -> None:
         reroll = _run(["bash", "scripts/quickstart.sh"], tmp_path, PRL_SITE="_test_qs_pbs", DRY_RUN="1", **env)
         assert reroll.returncode == 0, reroll.stderr  # a transform that rerolls: the reroll smoke's post-process
         assert "ARM=ota_train_smoke_reroll," in reroll.stdout and f",TRANSFORM={env['TRANSFORM']} " in reroll.stdout
+    given = _run(["bash", "scripts/quickstart.sh"], tmp_path, PRL_SITE="_test_qs_pbs", DRY_RUN="1", TRANSFORM="atlas",
+                 ARM="ota_train_transform")  # a training arm given: its try's arm
+    assert given.returncode == 0 and "ARM=ota_train_smoke_transform," in given.stdout, given.stderr
+    mixed = _run(["bash", "scripts/quickstart.sh"], tmp_path, PRL_SITE="_test_qs_pbs", DRY_RUN="1",
+                 PRL_TRANSFORM="atlas")  # the offline check's name: refused, not the default trained quietly
+    assert mixed.returncode != 0 and "takes TRANSFORM=atlas" in mixed.stderr
     rpp = _run(["bash", "scripts/quickstart.sh"], tmp_path, PRL_SITE="_test_qs_pbs", DRY_RUN="1",
                ALGO="reinforce_plus_plus")
     assert rpp.returncode != 0 and "8 have a template" in rpp.stderr
@@ -144,7 +153,8 @@ def test_quickstart_ppo_needs_its_own_smoke(built: Path) -> None:
     out = _run(["bash", "scripts/quickstart.sh"], tmp_path, PRL_SITE="_test_qs_pbs", DRY_RUN="1",
                TRANSFORM="atlas", ALGO="ppo")
     assert out.returncode != 0 and "CHAIN=smoke_ppo first" in out.stderr
-    signed = _run(["bash", "scripts/quickstart.sh"], tmp_path, PRL_SITE="_test_qs_pbs", DRY_RUN="1", ALGO="ppo")
+    signed = _run(["bash", "scripts/quickstart.sh"], tmp_path, PRL_SITE="_test_qs_pbs", DRY_RUN="1", ALGO="ppo",
+                  TRANSFORM="atlas_signed")  # given, not the default: the arm's own check names it
     assert signed.returncode != 0 and "signed ATLAS needs one advantage sign per trial" in signed.stderr
 
 
@@ -323,3 +333,33 @@ def test_task_check_without_a_manifest_checks_the_smoke_tasks(tmp_path: Path) ->
     half = _run(["bash", "scripts/submit.sh"], tmp_path, PRL_SITE="_test_qs_pbs", DRY_RUN="1", CHAIN="task_check",
                 PRL_TASK_ROOT="/x")
     assert half.returncode != 0 and "task_check checks PRL_TEMPLATE_MANIFEST" in half.stderr
+
+
+def test_submission_stops_what_would_fail_in_the_job(built: Path) -> None:
+    """Checked before the job queues: the run id, the transform files, the params, an arm that refuses the settings."""
+    def submit(**env):
+        base = {"PRL_SITE": "_test_qs_pbs", "DRY_RUN": "1", "PRL_SUBMIT_FINDS_SMOKE": "0", "CHAIN": "train_eval",
+                "ARM": "ota_train_transform", "PRL_RUN_ID": "r1", "TRANSFORM": "atlas"}
+        return _run(["bash", "scripts/submit.sh"], built, **{**base, **env})
+    ok = submit()
+    assert ok.returncode == 0 and "PRL_TRANSFORM_ARGS_FILE=" in ok.stdout, ok.stderr
+    assert "transform_args_" in ok.stdout  # one params file per submission: a later one cannot change a queued job's
+    bad_id = submit(PRL_RUN_ID="my run/1")
+    assert bad_id.returncode != 0 and "letters, digits" in bad_id.stderr
+    missing = submit(TRANSFORM="atlas+no_such_transform")
+    assert missing.returncode != 0 and "no transforms/no_such_transform.py" in missing.stderr
+    args = submit(PRL_TRANSFORM_ARGS='{"other_weight": 0.3')
+    assert args.returncode != 0 and "not a JSON object" in args.stderr
+    refused = submit(ARM="ota_train_atlas_signed", TRANSFORM="atlas_signed", ALGO="ppo")
+    assert refused.returncode != 0 and "does not accept ALGO=ppo" in refused.stderr
+
+
+def test_a_full_run_wants_the_evaluation_templates_too(built: Path) -> None:
+    """All training templates built, none of TB-dev's: the full run would fail at its evaluation, 15 h later."""
+    out = _run(["bash", "scripts/quickstart.sh"], built, PRL_SITE="_test_qs_pbs")
+    assert out.returncode != 0 and "evaluation tasks" in out.stderr and "build_sandboxes.sh" in out.stderr
+
+
+def test_ppo_with_the_default_transform_names_the_reason(built: Path) -> None:
+    out = _run(["bash", "scripts/quickstart.sh"], built, PRL_SITE="_test_qs_pbs", DRY_RUN="1", ALGO="ppo")
+    assert out.returncode != 0 and "under PPO give another" in out.stderr and "smoke" not in out.stderr

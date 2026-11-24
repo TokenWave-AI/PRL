@@ -187,7 +187,7 @@ def test_failed_trials_that_stay_failed(teacher, monkeypatch, tmp_path, case):
     assert kept[0].reward == 0.0 and _text(kept) == _text(_trial())
     assert len(calls) == (1 if case == "cannot_fix" else 0)
     assert (record.get("why") or "") == {"no_tests": "the task's tests were not found", "cannot_fix": "",
-                                         "keep": "failed trial (left to mask+rewrite)"}[case]
+                                         "keep": "failed trial (failures=\"fix\" rewrites them)"}[case]
 
 
 def test_fix_only_keeps_successes_and_caps_the_repair(teacher, monkeypatch, tmp_path):

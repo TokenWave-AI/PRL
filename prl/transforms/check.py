@@ -11,7 +11,8 @@ to the output directory.
 
 Configuration (env): PRL_TRANSFORM(_ARGS) as for training (nothing to check without one);
     MODEL_HF_DIR                         the tokenizer (a Hugging Face model dir, or a tokenizer.json)
-    PRL_TRANSFORM_CHECK_OUT   output directory (default $RUN_DIR/transform_check)
+    PRL_TRANSFORM_CHECK_OUT   an empty output directory (in a job, unset: $RUN_DIR/transform_check, replaced by each
+                              job); outside a job, required
     PRL_TRANSFORM_FIXTURE     trials file (default tests/fixtures/transform_trials.json.gz)
     PRL_TRANSFORM_CHECK_TIMEOUT  seconds per trial (default: PRL_TRANSFORM_TIMEOUT, as in
                                          training, else 1800)
@@ -25,6 +26,7 @@ import gzip
 import json
 import logging
 import os
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -87,7 +89,7 @@ def load_trajectories(tokenizer_dir: str | Path = "tokenizer", fixture: str | Pa
     """The recorded trajectories as your function gets them, to look at in a REPL (no model call, nothing written):
 
         from prl.transforms.check import load_trajectories
-        trajs = load_trajectories("tokenizer")          # the directory of Quick start step 2's tokenizer.json
+        trajs = load_trajectories("tokenizer")          # the directory of the README's tokenizer.json (②)
         print(trajs[0].reward, trajs[0].steps[1].command, trajs[0].steps[1].terminal)
     """
     tokenizer = Tokenizer(str(tokenizer_dir))
@@ -99,7 +101,7 @@ async def check(tokenizer: Any, fixture: Path, out: Path, timeout: float, args: 
     chain = core.configured()  # configuration errors raise here
     if not chain:
         return {"transform": "none"}
-    spec = ",".join(item for item, _, _ in chain)
+    spec = "+".join(item for item, _, _ in chain)
     trials = json.loads(gzip.decompress(fixture.read_bytes()))["trials"]
 
     async def one(trial: dict[str, Any]) -> dict[str, Any]:
@@ -115,6 +117,11 @@ async def check(tokenizer: Any, fixture: Path, out: Path, timeout: float, args: 
             if isinstance(exc, (TimeoutError, asyncio.TimeoutError)) and not str(exc):
                 exc = TimeoutError(f"no result after {timeout:.0f} s (the check's limit per trial)")
             raise CheckFailed(f"transform {spec} failed on recorded trial {about}: {type(exc).__name__}: {exc}") from exc
+        took = time.time() - t0
+        if timeout and took > timeout * 1.05:  # the limit could not act: the function held the event loop
+            raise CheckFailed(f"transform {spec} took {took:.0f} s on recorded trial {about}, past the {timeout:.0f} s "
+                              "limit: an async function blocks the event loop (time.sleep, requests, a blocking client "
+                              "inside async def); use an async call, or a plain def (it runs in a thread)")
         record = kept[0].metadata["prl_transform"]
         return {"trial": trial["name"], "reward": trial["reward"], "steps": steps,
                 "status": [e["status"] for e in record["chain"]], "seconds": round(time.time() - t0, 1),
@@ -142,6 +149,10 @@ def main() -> int:
         print(f"[transform check] FAILED: {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
         return 1
     if not chain:
+        if os.getenv("TRANSFORM"):  # the launchers' name for it: the check reads PRL_TRANSFORM
+            print(f"[transform check] FAILED: TRANSFORM={os.environ['TRANSFORM']} is set, PRL_TRANSFORM is not: the "
+                  "check reads PRL_TRANSFORM", file=sys.stderr, flush=True)
+            return 1
         print("[transform check] no trajectory transform selected; nothing to check", flush=True)
         return 0
     missing = [k for k in ("MODEL_HF_DIR",) if not os.getenv(k)]
@@ -149,10 +160,17 @@ def main() -> int:
         missing.append("PRL_TRANSFORM_CHECK_OUT")
     if missing:
         print(f"[transform check] FAILED: set {' and '.join(missing)} (MODEL_HF_DIR: a directory with the model's "
-              "tokenizer; PRL_TRANSFORM_CHECK_OUT: where the records go; README Quick start, step 2)",
+              "tokenizer; PRL_TRANSFORM_CHECK_OUT: an empty directory for the records; README ②)",
               file=sys.stderr, flush=True)
         return 1
-    out = Path(os.getenv("PRL_TRANSFORM_CHECK_OUT") or Path(os.environ["RUN_DIR"]) / "transform_check")
+    given = os.getenv("PRL_TRANSFORM_CHECK_OUT")
+    out = Path(given or Path(os.environ["RUN_DIR"]) / "transform_check")
+    if given and out.is_dir() and any(out.iterdir()):  # an earlier check's records would mix with this one's
+        print(f"[transform check] FAILED: {out} is not empty; give an empty or new PRL_TRANSFORM_CHECK_OUT",
+              file=sys.stderr, flush=True)
+        return 1
+    if not given and out.is_dir():  # the run's own: each job of a relay checks again and replaces the last records
+        shutil.rmtree(out)
     out.mkdir(parents=True, exist_ok=True)
     extra = os.getenv("EXTRA_ARGS", "").split()
     args = SimpleNamespace(use_tis="--use-tis" in extra, use_rollout_logprobs="--use-rollout-logprobs" in extra)

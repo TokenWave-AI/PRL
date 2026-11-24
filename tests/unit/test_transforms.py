@@ -925,3 +925,44 @@ def test_masking_a_turn_drops_an_earlier_functions_text_weights_on_it(use, monke
     node4 = next(s for s in kept if s.metadata["leaf"]["node_id"] == 4)
     assert node4.metadata["prl_transform"]["chain"][1]["status"] == "ok"
     assert not node4.train_metadata.get("token_weight_spans")
+
+
+def test_the_check_fails_an_async_function_that_blocks_the_loop(use, monkeypatch, tmp_path):
+    import time as _time
+
+    from prl.transforms import check
+
+    async def blocking(traj):
+        _time.sleep(0.3)  # noqa: ASYNC251 -- on purpose: a blocking call wait_for cannot interrupt
+
+    use(blocking)
+
+    class Chars:
+        def __init__(self, path):
+            pass
+
+        def encode(self, text, add_special_tokens=False):
+            return [ord(c) for c in text]
+
+        def decode(self, ids):
+            return "".join(chr(i) for i in ids)
+    with pytest.raises(check.CheckFailed, match="blocks the event loop"):
+        asyncio.run(check.check(Chars(""), check.FIXTURE, tmp_path, 0.1))
+
+
+def test_weight_text_refuses_a_text_both_in_the_thinking_and_escaped_in_the_command():
+    reply = 'echo "hi"\n</think>\n\n{"commands": [{"keystrokes": "echo \\"hi\\"\\n"}]}'
+    step = Trajectory.of([_sample("TASK", [(reply, 1), ("o1", 0)])], CharTokenizer()).steps[0]
+    with pytest.raises(ValueError, match="pass the form you mean"):
+        step.weight_text('echo "hi"', 0.0)
+    step.weight_text('echo \\"hi\\"', 0.0)  # the command, as the reply writes it
+    assert [reply[a:b] for a, b, _ in step._spans] == ['echo \\"hi\\"']
+
+
+def test_a_changed_reward_keeps_the_verifiers_for_the_pass_rate(use):
+    def fix(traj):
+        traj.reward = 0.0
+
+    use(fix)
+    kept = _run(_trial())
+    assert all(s.reward == 0.0 and s.metadata["raw_reward"] == 1.0 for s in kept)

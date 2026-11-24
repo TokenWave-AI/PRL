@@ -19,3 +19,11 @@ def test_every_prl_variable_our_code_reads_reaches_the_container() -> None:
     assert read, "no PRL_ variable found: the pattern is out of date"
     missing = sorted(v for v in read if not v.startswith(forwarded) and f"{v}=" not in run)
     assert not missing, f"read in the container but not forwarded by scripts/run.sh: {missing}"
+
+
+def test_the_in_job_check_forwards_what_the_trainer_gets():
+    """scripts/lib/transform_check.sh leaves out the same host-only settings as scripts/run.sh."""
+    import re
+    run = re.search(r"HOST_ONLY='([^']+)'", (ROOT / "scripts/run.sh").read_text()).group(1)
+    check = re.search(r"HOST_ONLY_CHECK='([^']+)'", (ROOT / "scripts/lib/transform_check.sh").read_text()).group(1)
+    assert run == check

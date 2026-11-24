@@ -128,7 +128,11 @@ class Step:
         if (self.action, self.observation) != self._original:
             raise ValueError(f"step {self.index}: weight_text on a rewritten step")
         escaped = json.dumps(text, ensure_ascii=False)[1:-1] if isinstance(text, str) else text
-        if text and escaped != text and self.action.count(text) == 0 and self.action.count(escaped):
+        if text and escaped != text and self.action.count(escaped):
+            if self.action.count(text):
+                raise ValueError(f"step {self.index}: {text[:60]!r} occurs as written (e.g. in the thinking) and "
+                                 f"JSON-escaped (as the command writes it): pass the form you mean, "
+                                 f"{escaped[:60]!r} for the command")
             text = escaped
         found = self.action.count(text) if text else 0
         if not (found == 1 or (every and found > 1)):
@@ -153,7 +157,9 @@ class Step:
             raise ValueError(f"step {self.index}: reroll n must be an integer in 1..{MAX_BRANCHES}, got {n!r}")
         if credit not in CREDITS:
             raise ValueError(f"step {self.index}: reroll credit must be one of {CREDITS}, got {credit!r}")
-        if hint is not None and not (isinstance(hint, str) and hint.strip() and len(hint) <= MAX_HINT_CHARS):
+        if isinstance(hint, str) and not hint.strip():
+            hint = None  # an empty hint is no hint
+        if hint is not None and not (isinstance(hint, str) and len(hint) <= MAX_HINT_CHARS):
             raise ValueError(f"step {self.index}: a reroll hint is a non-empty text of at most {MAX_HINT_CHARS} "
                              f"characters, got {hint!r:.100}")
         self.rerolls, self.credit, self.hint = n, credit, hint

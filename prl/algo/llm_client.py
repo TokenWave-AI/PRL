@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import random
 import time
@@ -32,6 +33,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TypeVar
 
+logger = logging.getLogger(__name__)
 T = TypeVar("T")
 
 JUDGE = "PRL_JUDGE_"
@@ -70,7 +72,8 @@ def config(prefix: str = JUDGE) -> dict[str, Any]:
 
 
 def probe(prefix: str = JUDGE) -> None:
-    """Launcher check (no key in the output): the key file is readable, the API lists the model and its fallbacks,
+    """A manual check of the judge settings, no key in the output (``python3 -c 'from prl.algo import llm_client;
+    llm_client.probe()'`` after sourcing the site profile): the key file is readable, the API lists the model and its fallbacks,
     and each answers one short request with the configured extra body (a provider may list models a key may not call: 403)."""
     import urllib.error
     import urllib.request
@@ -137,7 +140,7 @@ async def ask(messages: list[dict[str, str]], parse: Callable[[str], T], prefix:
     slots = _slots.setdefault((asyncio.get_running_loop(), prefix), asyncio.Semaphore(cfg["concurrency"]))
     result = None
     async with slots:
-        attempt, deadline = 0, time.time() + RATE_LIMIT_WAIT
+        attempt, deadline, last_note = 0, time.time() + RATE_LIMIT_WAIT, 0.
         while attempt < cfg["attempts"]:
             t0 = time.time()
             content = None
@@ -158,6 +161,10 @@ async def ask(messages: list[dict[str, str]], parse: Callable[[str], T], prefix:
                 body = getattr(getattr(exc, "response", None), "text", "") or ""
                 if _unavailable(exc, status, body) and time.time() < deadline:
                     unavailable += 1  # the service is down or overloaded: wait for it, without using an attempt
+                    if time.time() - last_note > 60:  # a line a minute, so a wrong address does not look like a hang
+                        last_note = time.time()
+                        logger.warning("[prl] %s unavailable (%r); waiting up to %d s more (%sAPI_BASE: %s)",
+                                       chain[len(refused_by)], exc, int(deadline - time.time()), prefix, cfg["base"])
                     await asyncio.sleep(random.uniform(10, 30))
                     continue
                 errors.append(f"{chain[len(refused_by)]} attempt {attempt}: {exc!r} {body[:300]}"[:800])
@@ -174,7 +181,10 @@ async def ask(messages: list[dict[str, str]], parse: Callable[[str], T], prefix:
                     conversation = [*messages, {"role": "assistant", "content": content},
                                     {"role": "user", "content": f"That answer was rejected: {exc}\nAnswer again, in "
                                                                 "the same format, with this fixed."}]
-                await asyncio.sleep(min(30, 5 * 2**attempt))
+                # an HTTP error or a timeout backs off; a rejected answer is asked again at once (the service is fine);
+                # nothing waits after the last attempt
+                if content is None and attempt + 1 < cfg["attempts"]:
+                    await asyncio.sleep(min(30, 5 * 2**attempt))
                 attempt += 1
                 continue
             break

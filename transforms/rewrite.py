@@ -380,7 +380,7 @@ async def rewrite(traj: Trajectory, prompt: str = "v2", max_step_share: float = 
         return await _reroll(traj, reroll_prompt, obs_chars, fix_max_change_share, reroll_n, reroll_credit)
     fix = traj.reward is not None and traj.reward < 1.0 and failures == "fix"
     if traj.reward is None or (traj.reward < 1.0 and not fix):
-        traj.record["rewrite"] = {"edited": False, "why": "failed trial (left to mask+rewrite)"}
+        traj.record["rewrite"] = {"edited": False, "why": "failed trial (failures=\"fix\" rewrites them)"}
         return traj
     if not fix and (successes == "keep" or not clean):
         traj.record["rewrite"] = {"edited": False, "why": "successful trial kept as the policy wrote it"}

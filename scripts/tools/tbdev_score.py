@@ -15,6 +15,7 @@ import argparse
 import collections
 import glob
 import json
+import tarfile
 from pathlib import Path
 
 # as SANDBOX_FAILURES in prl/rollout/harbor_training.py (tests/unit/test_tbdev_score.py checks they agree)
@@ -29,12 +30,24 @@ retried.add_argument("--samples", type=int, default=0, metavar="N",
 retried.add_argument("--drop-sandbox-failures", action="store_true",
                      help="leave every sandbox failure out; the mean of each task's mean (to compare with an "
                           "evaluation that did not run them again)")
-ap.add_argument("dirs", nargs="+", help="harbor_trials directories (an eval job's, plus any rerun of its trials)")
+ap.add_argument("dirs", nargs="+", help="harbor_trials directories or their .tar (an eval job's, plus any rerun of "
+                                       "its trials)")
 args = ap.parse_args()
 per, exc = collections.defaultdict(list), collections.Counter()
+def results(path):
+    """Every result.json under a directory, or in a tar of one (a job packs its trial directories when it ends)."""
+    if path.endswith(".tar"):
+        with tarfile.open(path) as tar:
+            for m in sorted((m for m in tar.getmembers() if m.isfile() and m.name.endswith("/result.json")),
+                            key=lambda m: m.name):
+                yield json.loads(tar.extractfile(m).read())
+    else:
+        for f in sorted(glob.glob(path + "/**/result.json", recursive=True)):
+            yield json.loads(Path(f).read_text())
+
+
 for d in args.dirs:
-    for f in sorted(glob.glob(d + "/**/result.json", recursive=True)):
-        j = json.loads(Path(f).read_text())
+    for j in results(d):
         if "task_name" not in j and "trial_name" not in j:
             continue  # the job-level result.json
         task = j.get("task_name") or j["trial_name"].rsplit("__", 1)[0]

@@ -14,6 +14,9 @@ cd "$(dirname "$0")/../.."
 export PRL_ROOT=$PWD PRL_SITE=${PRL_SITE:?set PRL_SITE}
 set -a; source "configs/sites/$PRL_SITE.env"; set +a
 source scripts/lib/chain.sh
+# pjsub has no "start after that job ended well" (PBS's AFTER): put the steps in one chain, or hold and release
+[ -z "${AFTER:-}" ] || { echo "AFTER does not apply under PJM: put the steps in one chain (CHAIN=a+b), or submit and" \
+  "pjhold the job, then pjrls it when the other has ended" >&2; exit 1; }
 source scripts/lib/submit_chain.sh
 if [ "$nodes" -gt 1 ] && [ -n "${PRL_PJM_MULTINODE_HOURS:-}" ] && [ "${elapse%%:*}" -gt "$PRL_PJM_MULTINODE_HOURS" ]; then
   elapse=$PRL_PJM_MULTINODE_HOURS:00:00

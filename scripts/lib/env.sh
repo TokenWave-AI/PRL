@@ -55,5 +55,6 @@ in_miles() {
     "${binds[@]}" -B "$HOME/.ssh:$PRL_SCRATCH/home/.ssh:ro" -B /etc/hosts -B /etc/resolv.conf \
     --env PYTHONPATH="$PRL_ROOT:$PRL_MILES_DIR:$PRL_PYDEPS${PRL_EXTRA_PYTHONPATH:+:$PRL_EXTRA_PYTHONPATH}:/root/Megatron-LM" \
     --env PRL_MILES_DIR="$PRL_MILES_DIR",HF_HOME="$HF_HOME",APPTAINER_TMPDIR="${APPTAINER_TMPDIR:-}" \
+    --env HF_HUB_DISABLE_PROGRESS_BARS=1 \
     "$MILES_IMAGE" "$@"
 }

@@ -235,7 +235,7 @@ def prompt_style() -> str:
 
 
 def probe() -> None:
-    """Launcher check: the judge's prompt style, key file, base URL and model (llm_client.probe, one short request)."""
+    """A manual check: the judge's prompt style, key file, base URL and model (llm_client.probe, one short request)."""
     prompt_style()
     llm_client.probe()
 

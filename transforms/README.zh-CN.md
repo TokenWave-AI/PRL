@@ -38,6 +38,7 @@ keystrokes 以 `\n` 结尾才执行，`C-c` 这类是按键，空的表示等待
 |---|---|
 | `step.mask()` | 这一步不进 loss（PPO 下 critic 也不学这一步） |
 | `step.weight = w` | 这一步的 advantage × w。GRPO 里成功轨迹 A ≥ 0、失败轨迹 A ≤ 0，所以负的 w 会把方向反过来 |
+| `step.weight = 0` 与 `step.mask()` | 都让这一步不产生梯度；mask 还会把这一步移出可训练 token 的计数（检查里的 `trained tokens`），PPO 下也不进 critic 的目标 |
 | `step.weight_text(text, w, every=False)` | 只有这段文字的 token 用 w，其余用 `step.weight`。`text` 必须在这一步的输出里出现恰好一次（`every=True`：每次出现）；从 `step.command` 取的命令 keystrokes 会按回复里的写法（JSON 转义后）去找。不能和改写用在同一次调用里 |
 
 串联时，后一个函数拿到的是前一个留下的状态：`step.weight = w` 会替换前面的权重，`step.weight *= w` 是叠加；
@@ -48,7 +49,7 @@ keystrokes 以 `\n` 结尾才执行，`C-c` 这类是按键，空的表示等待
 | | |
 |---|---|
 | `step.edit_thinking(old, new)` | 推理里把 `old`（必须恰好出现一次）换成 `new` |
-| `step.set_thinking(text)`、`step.set_command({...})`、`step.set_terminal("...")` | 整段替换推理、动作、终端输出 |
+| `step.set_thinking(text)`、`step.set_command({...})`、`step.set_terminal("...")` | 整段替换推理、动作、终端输出。`set_command` 照写传入的内容，不按 harness 的格式校验（Terminus-2 是上面那种 dict）；`rewrite` 会用 harness 的解析器校验教师写的动作 |
 | `step.delete()` | 删掉这一轮和它之后的终端输出（最后一轮不能删） |
 | `traj.reward = r` | 改分数（GRPO 下会和组里其他轨迹一起归一化：把组里的失败都改成成功，这组就没有信号了） |
 
@@ -58,7 +59,7 @@ keystrokes 以 `\n` 结尾才执行，`C-c` 这类是按键，空的表示等待
   让 logprob 漂移。
 - 被上下文总结切成几段的轨迹（`len(traj.samples) > 1`）不能改写。
 
-### 分支（已实现）
+### 分支
 
 `step.reroll(n=1, credit="member", hint=None)`：函数返回后，框架为这一步开 `n` 个新沙盒（分支），每个都把这一步之前的命令按顺序真实执行
 一遍（前面有改写的话用改写后的命令），然后策略从这一步接着生成，测试打分。所有分支同时跑。给了 `hint` 时，它接在这一步之前那条
@@ -70,7 +71,7 @@ keystrokes 以 `\n` 结尾才执行，`C-c` 这类是按键，空的表示等待
   的 credit（只支持 GRPO）。
 - 一条轨迹可以有多处分支（对几个步骤分别调 `reroll`），每处最多 16 次。
 - 原轨迹照常训练（它的 mask 和权重照常生效；前缀的改写只进重放，原轨迹保持原样）。
-- 限制：不能在被改写的步骤上或之后分支；被上下文总结切开的轨迹不行（`traj.split`：先判断，对它调 reroll 会报错）；一个串联里只能有
+- 限制：分支点及其之后的步骤不能改写（分支点之前的改写只进重放）；被上下文总结切开的轨迹不行（`traj.split`：先判断，对它调 reroll 会报错）；一个串联里只能有
   一个 transform 要求分支。第 0 步可以：它的分支什么都不重放，等于多一条从头开始的轨迹（分支模板的 `min_step` 和 `hint_reroll` 都不选它）。
 - 带提示之后训练的是什么：分支从这一步起的 token，所在的上下文里有提示，而测试时策略拿不到提示。能迁移到没有提示的情况多少还是开放
   问题；把答案说出来的提示迁移得最少。`hint_reroll` 的 `prompt="hint_v3"` 比默认的 `hint_v2` 更严（只说看哪一部分，不点出里面的细节）；
@@ -108,7 +109,7 @@ k = await ask(prompt, check=fn)     # prompt 是字符串或 messages 列表
 | `traj.add_sample(sample, reward)`、`traj.demonstrate(step, action, reward)` | 高级：自己构造额外的训练样本 |
 
 在 REPL 里看录好的轨迹（和函数拿到的一样）：`from prl.transforms.check import load_trajectories; trajs = load_trajectories("tokenizer")`
-（快速开始第 2 步的 tokenizer 目录），然后看 `trajs[0].steps[1].command`、`trajs[0].steps[1].terminal`、`trajs[0].split` 等。
+（README ②“在录好的轨迹上试”下载的 tokenizer 目录），然后看 `trajs[0].steps[1].command`、`trajs[0].steps[0].terminal`、`trajs[0].split` 等。
 
 ## 3. 分支模板
 
@@ -133,7 +134,7 @@ TRANSFORM=branch PRL_TRANSFORM_ARGS='{"select": "first_bad", "allocate": {"name"
 | `teacher` | 教师读轨迹，选一步，可以先小改前面几步（= `rewrite` 的 `added="reroll"`） |
 | `first_bad` | 判官标的第一个坏步骤 |
 | `surprisal` | 策略最"意外"的一步：这一步采样 token 的平均 −logprob 最高处（熵的近似）；参数 `top` |
-| `entropy`、`post_tool_entropy`（之后） | 真正的 token 熵（FR3E）；看完工具输出后熵升高的步（ARPO）。需要推理端返回 top-k logprob |
+| `entropy`、`post_tool_entropy`（规划中） | 真正的 token 熵（FR3E）；看完工具输出后熵升高的步（ARPO）。需要推理端返回 top-k logprob |
 
 ### allocate：分几次
 
@@ -157,7 +158,7 @@ TRANSFORM=branch PRL_TRANSFORM_ARGS='{"select": "first_bad", "allocate": {"name"
 | `member`（默认） | 分支当作组里多一个成员，和所有人一起归一化 | 组均值 0.25 → 0.33；τ 的所有步（包括前 4 步）照样被整体压低；其他 7 条也被压低一点 |
 | `subgroup` | 分支只和"同一起点出发的"比：τ 从第 5 步起的部分 + 同一处的其他分支。兄弟分数全一样时，τ 从这一步起的 advantage 是 0（只和替代走法比，不再按整条结局推） | τ 的第 5 步之后被压低，分支被推高；τ 的前 4 步保持原来的组 advantage；其他 7 条不受影响 |
 | `verified` | 有分支比 τ 分高（证实这一步之前的状态还能救）时同 `subgroup`，并且 τ 这一步之前的 advantage 记 0（不背锅）；没有分支比 τ 高时 τ 整条照组 advantage | τ 的前 4 步不再被压低；第 5 步之后被压低，分支被推高。要是分支也失败：τ 照 GRPO 整体压低，分支 advantage 0 |
-| `value`（之后） | 用同一起点所有续写的平均分估计这一步的价值，给原轨迹的步骤加权（VinePPO / FR3E 的思路） | — |
+| `value`（规划中） | 用同一起点所有续写的平均分估计这一步的价值，给原轨迹的步骤加权（VinePPO / FR3E 的思路） | — |
 
 取舍：`member` 简单、已验证，但分支有"前缀白送"的起点，和从头跑的轨迹不完全可比；`subgroup` 比的是"同一状态、不同走法"，
 信号正好落在分开的那一步，但每处只分 1 次时只有 2 条可比，噪声大，建议 n ≥ 2。分支只支持 GRPO 和 PPO（REINFORCE++ 不行），
@@ -198,13 +199,14 @@ TRANSFORM=branch PRL_TRANSFORM_ARGS='{"select": "first_bad", "allocate": {"name"
 
 ## 5. 配置
 
-作业里的设置写在站点配置（`configs/sites/<site>.env`）或 arm 里：作业看不到提交它的 shell 里的环境变量，
-`TRANSFORM` 和 `PRL_TRANSFORM_ARGS` 除外。
+作业里的设置写在站点配置（`configs/sites/<site>.env`）或 arm 里：PBS 和 PJM 的作业看不到提交它的 shell 里的环境变量，
+`TRANSFORM` 和 `PRL_TRANSFORM_ARGS` 除外（`local` 站点的作业是这个 shell 的子进程，看得到）。每次运行都要的设置，
+比如 `PRL_EVAL_SANDBOX_RETRIES`，写在站点配置里。
 
 | 环境变量 | 默认 | |
 |---|---|---|
-| `PRL_TRANSFORM` | 无 | 名字，或用 `+`（或逗号）串联 |
-| `PRL_TRANSFORM_ARGS` | 无 | JSON；串联时按名字分开 |
+| `PRL_TRANSFORM` | 无 | 名字，或用 `+` 串联（启动脚本的 `TRANSFORM` 是同一个设置） |
+| `PRL_TRANSFORM_ARGS` | 无 | JSON：单个函数写 `{"参数": 值}`，串联时按名字写 `{"名字": {"参数": 值}}` |
 | `PRL_TRANSFORM_TIMEOUT` | 1800 | 一条轨迹上的秒数上限 |
 | `PRL_TRANSFORM_MAX_FAILURES` | 32 | 连续失败多少条停训练（0 不停） |
 | `PRL_REROLL_TIMEOUT` | 0（不限） | 一次分支的秒数上限，超时就不加这条 |

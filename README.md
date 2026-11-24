@@ -153,6 +153,8 @@ Every run trains Qwen3.5-9B on OpenThoughts-Agent-v1-RL and evaluates it on Open
 | **Reroll** | | |
 | the policy starts over from a step the teacher picks | `rewrite` (`added="reroll"`) | 52.59% |
 
+The rows without a transform, on the quick start's site profile: Baseline `CHAIN=eval_base`, GRPO `CHAIN=train_eval ARM=ota_train_full_noturncap_b32 PRL_RUN_ID=grpo`, PPO `CHAIN=smoke_ppo TRANSFORM=atlas PRL_RUN_ID=ppo_smoke` once (the smoke tries a transform; its receipt then serves any), then `CHAIN=train_eval ARM=ota_train_full_ppo_b32 ALGO=ppo PRL_RUN_ID=ppo` (each with `bash scripts/submit.sh`; GRPO uses the quick start's smoke receipt).
+
 Reweight, Rewrite and Reroll all train end to end in a full run; how best to use a teacher's rewrites and branches is still wide open, and we encourage you to explore more ideas on top of this.
 
 <!-- The synchronous reroll run goes under Reroll once its evaluation finishes. -->
@@ -223,7 +225,7 @@ PRL_SITE=mysite bash scripts/quickstart.sh                 # on the cluster, as 
 **Options** (steps 6 and 8):
 
 - Another transform: `TRANSFORM=atlas` (any of `transforms/`, yours too: below); the default is signed ATLAS, 58.09% in the results, with the judge at the reasoning effort low that its arm sets (`PRL_JUDGE_EXTRA_BODY`; the 58.09% run used gpt-6.1-sol).
-- Parameters: `PRL_TRANSFORM_ARGS='{"other_weight": 0.3}'`; algorithm: `ALGO=reinforce_plus_plus` (`ALGO=ppo` after its own smoke, [`CONTRIBUTING.md`](CONTRIBUTING.md)); chains: `TRANSFORM=rewrite+atlas` (run in order; `+`, not a comma, because the submit commands split variables on commas), with params per name: `PRL_TRANSFORM_ARGS='{"atlas": {"other_weight": 0.3}}'`.
+- Parameters: `PRL_TRANSFORM_ARGS='{"other_weight": 0.3}'`; algorithm: `ALGO=reinforce_plus_plus` (`ALGO=ppo` after its own smoke, [`CONTRIBUTING.md`](CONTRIBUTING.md), and with another transform than the default: signed ATLAS needs GRPO or REINFORCE++); chains: `TRANSFORM=rewrite+atlas` (run in order; `+`, not a comma, because the submit commands split variables on commas), with params per name: `PRL_TRANSFORM_ARGS='{"atlas": {"other_weight": 0.3}}'`.
 - Where to look: each trajectory gets a line `[prl] transform <name> on <trajectory>: ...` in the run's `train.log`; the pass rate is `rollout/episode_raw_reward`, and the TB-dev score is `eval/heldout` in the evaluation's `train.log`. More on the logs and on scoring from the trials: [`docs/setup.md`](docs/setup.md#reading-a-run).
 - A full run stopped by its time limit goes on when the same command is run again.
 
