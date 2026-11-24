@@ -117,6 +117,9 @@ def configured() -> list[tuple[str, Callable[..., Any], dict[str, Any]]]:
         if set(params) - set(items):
             raise ValueError(f"{source}_ARGS of a chain is keyed by its items {items}; got {sorted(params)}")
         per_item = [params.get(item, {}) for item in items]
+    elif set(params) == set(items) and isinstance(params[items[0]], dict) \
+            and items[0] not in inspect.signature(_resolve(items[0])).parameters:
+        per_item = [params[items[0]]]  # the chain's form, {"name": {...}}, for one function too
     else:
         per_item = [params]
     chain = []

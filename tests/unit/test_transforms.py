@@ -126,6 +126,8 @@ def test_selection_params_and_chain(use, monkeypatch, tmp_path):
 
     use(scale, {"w": 0.2})
     assert core.configured()[0][2] == {"w": 0.2}
+    use(scale, {"t": {"w": 0.4}})  # the chain's form, keyed by the name, for one function too
+    assert core.configured()[0][2] == {"w": 0.4}
     monkeypatch.setenv("PRL_TRANSFORM_ARGS", '{"nope": 1}')
     with pytest.raises(ValueError, match="do not fit"):
         core.configured()

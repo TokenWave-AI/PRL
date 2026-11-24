@@ -263,7 +263,7 @@ It prints one line per trajectory and ends with `passed` (or `FAILED` and the re
 PRL_SITE=mysite TRANSFORM=my_transform bash scripts/quickstart.sh
 ```
 
-The quick start reads your file to tell whether it needs the judge (`ask`, ATLAS' labeler) and the reroll arm (`.reroll(`); if it guesses wrong, you can set `PRL_NEEDS_JUDGE=0` or `1`, and `ARM=ota_train_transform` or `ota_train_transform_reroll`. Before training, the job runs your function on the recorded trajectories once more and stops if it raises, times out or skips them all.
+The quick start reads your file to tell whether it needs the judge (`ask`, ATLAS' labeler) and the reroll arm (`.reroll(`; for `rewrite`, `added="reroll"` in its parameters); if it guesses wrong, you can set `PRL_NEEDS_JUDGE=0` or `1`, and `ARM=ota_train_transform` or `ota_train_transform_reroll`. Before training, the job runs your function on the recorded trajectories once more and stops if it raises, times out or skips them all.
 
 ## Going further
 

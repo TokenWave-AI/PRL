@@ -363,3 +363,12 @@ def test_a_full_run_wants_the_evaluation_templates_too(built: Path) -> None:
 def test_ppo_with_the_default_transform_names_the_reason(built: Path) -> None:
     out = _run(["bash", "scripts/quickstart.sh"], built, PRL_SITE="_test_qs_pbs", DRY_RUN="1", ALGO="ppo")
     assert out.returncode != 0 and "under PPO give another" in out.stderr and "smoke" not in out.stderr
+
+
+def test_rewrite_takes_the_reroll_arm_only_in_its_reroll_mode(built: Path) -> None:
+    plain = _run(["bash", "scripts/quickstart.sh"], built, PRL_SITE="_test_qs_pbs", DRY_RUN="1", TRANSFORM="rewrite")
+    assert plain.returncode == 0 and "ARM=ota_train_transform," in plain.stdout, plain.stderr
+    for args in ('{"added": "reroll"}', '{"rewrite": {"added": "reroll"}}'):
+        rr = _run(["bash", "scripts/quickstart.sh"], built, PRL_SITE="_test_qs_pbs", DRY_RUN="1", TRANSFORM="rewrite",
+                  PRL_TRANSFORM_ARGS=args)
+        assert rr.returncode == 0 and "ARM=ota_train_transform_reroll," in rr.stdout, rr.stderr

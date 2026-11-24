@@ -28,6 +28,12 @@ cd "$(dirname "$0")/.."
 export TRANSFORM=${TRANSFORM:-atlas_signed} ALGO=${ALGO:-grpo} PRL_RUN_ID=${PRL_RUN_ID:-quickstart}
 case ${TRANSFORM:-} in *,*) echo "TRANSFORM=$TRANSFORM: join a chain with + (TRANSFORM=${TRANSFORM//,/+})" >&2; exit 1 ;; esac
 for t in ${TRANSFORM//+/ }; do [ -f "transforms/$t.py" ] || { echo "no transforms/$t.py" >&2; exit 1; }; done
+# your own transform: a slip in it shows only after the job's setup and smoke (about an hour of GPU); the offline check
+# finds it in seconds, without a GPU (not run here: it may call the judge, and a login node runs no compute)
+for t in ${TRANSFORM//+/ }; do
+  git ls-files --error-unmatch "transforms/$t.py" >/dev/null 2>&1 ||
+    echo "[quickstart] transforms/$t.py: check it offline first if you have not (README ②, Try it on recorded trajectories)" >&2
+done
 # the framework smoke of this algorithm, run in the same job when none has passed yet; PPO's takes two training runs
 # (CHAIN=smoke_ppo, CONTRIBUTING.md): it must have passed before
 case $ALGO in
@@ -54,7 +60,21 @@ if [ "$needs_judge" = 1 ] &&
 fi
 # a transform that rerolls (step.reroll) trains with the branch post-process of the reroll arm (GRPO or PPO); found by
 # reading its file, an ARM given here wins (e.g. ARM=ota_train_transform for one whose reroll is switched off)
-if grep -qE '\.reroll\(' $(printf 'transforms/%s.py ' ${TRANSFORM//+/ }); then
+# rewrite.py has a reroll mode (added="reroll"), off by default: for it the parameter decides, not the file
+rerolls() {
+  local t
+  for t in ${TRANSFORM//+/ }; do
+    if [ "$t" = rewrite ]; then
+      PRL_TRANSFORM_ARGS=${PRL_TRANSFORM_ARGS:-} python3 -c 'import json, os, sys
+a = json.loads(os.environ["PRL_TRANSFORM_ARGS"] or "{}"); a = a.get("rewrite", a) if isinstance(a.get("rewrite"), dict) else a
+sys.exit(a.get("added") != "reroll")' && return 0
+    elif grep -qE '\.reroll\(' "transforms/$t.py"; then
+      return 0
+    fi
+  done
+  return 1
+}
+if rerolls; then
   # REINFORCE++ has no group to compare a branch with: the reroll arm refuses it
   [ "$ALGO" != reinforce_plus_plus ] || [ -n "${ARM:-}" ] || { echo "$TRANSFORM rerolls; branches train with GRPO or" \
     "PPO (ALGO=grpo or ppo), or give ARM=ota_train_transform if it does not reroll after all" >&2; exit 1; }

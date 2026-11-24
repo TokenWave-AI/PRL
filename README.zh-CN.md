@@ -263,7 +263,7 @@ PRL_TRANSFORM_CHECK_OUT=/tmp/check python -m prl.transforms.check
 PRL_SITE=mysite TRANSFORM=my_transform bash scripts/quickstart.sh
 ```
 
-quickstart 会读你的文件判断要不要判官（`ask`、ATLAS 的 labeler）和 reroll arm（`.reroll(`）；如果判断错了，可以手动指定：`PRL_NEEDS_JUDGE=0` 或 `1`，`ARM=ota_train_transform` 或 `ota_train_transform_reroll`。作业开头会先在录好的轨迹上试跑你的函数，函数报错、超时或全部跳过就不开训。
+quickstart 会读你的文件判断要不要判官（`ask`、ATLAS 的 labeler）和 reroll arm（`.reroll(`；`rewrite` 看参数里是否有 `added="reroll"`）；如果判断错了，可以手动指定：`PRL_NEEDS_JUDGE=0` 或 `1`，`ARM=ota_train_transform` 或 `ota_train_transform_reroll`。作业开头会先在录好的轨迹上试跑你的函数，函数报错、超时或全部跳过就不开训。
 
 ## 进阶用法
 
