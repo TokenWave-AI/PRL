@@ -909,3 +909,19 @@ def test_load_trajectories_gives_the_recorded_ones_as_a_function_gets_them(monke
     trajs = check.load_trajectories("unused")
     assert len(trajs) == 8 and all(t.steps and t.reward in (0.0, 1.0) for t in trajs)
     assert any(t.split for t in trajs) and not all(t.split for t in trajs)  # the smoke's fixture has split ones
+
+
+def test_masking_a_turn_drops_an_earlier_functions_text_weights_on_it(use, monkeypatch):
+    def push(traj):
+        traj.steps[1].weight_text("B", -1.0)
+
+    def drop(traj):
+        traj.steps[1].mask()
+
+    use(push, name="p")
+    use(drop, name="d")
+    monkeypatch.setenv("PRL_TRANSFORM", "p+d")
+    kept = _run(_trial())
+    node4 = next(s for s in kept if s.metadata["leaf"]["node_id"] == 4)
+    assert node4.metadata["prl_transform"]["chain"][1]["status"] == "ok"
+    assert not node4.train_metadata.get("token_weight_spans")

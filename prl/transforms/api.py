@@ -47,6 +47,7 @@ A sync function runs in a worker thread, so a blocking call (an HTTP request) do
 from __future__ import annotations
 
 import copy
+import itertools
 import json
 import math
 from collections.abc import Callable
@@ -63,12 +64,32 @@ CREDITS = ("member", "subgroup", "verified")  # how a branch trains (prl/algo/ad
 SIBLING_CREDITS = ("subgroup", "verified")  # a branch compared with its siblings only, not a group member
 # A hint is a short note to the policy (the transform keeps it short); this only bounds what reaches its context
 MAX_HINT_CHARS = 2000
-# sample.metadata key: the [start, end) response-token ranges of the turns a transform masked, for the next one of a chain
-MASKED_KEY = "prl_masked_steps"
+# sample.metadata key: the [start, end) response-token range of every turn as a transform left it, for the next one of a
+# chain: a turn stays one step when a function masked it or rewrote part of it as context only (mask_new_tokens)
+TURNS_KEY = "prl_turns"
 
 
 UNREBUILT = ("rollout_sampling_mask", "teacher_log_probs", "opd_reverse_kl", "rollout_routed_experts",
              "rollout_indexer_topk")
+
+
+def _trained_runs(mask: list[int], start: int, end: int) -> int:
+    """How many maximal runs of trained tokens mask[start:end] holds."""
+    return sum(1 for k in range(start, end) if mask[k] and (k == start or not mask[k - 1]))
+
+
+def _turns(recorded: Any, mask: list[int]) -> list[tuple[int, int]]:
+    """The turns an earlier function recorded, when they still fit the mask (sorted, disjoint, every trained run inside
+    one), else one per trained run."""
+    runs = [(a, b) for trained, a, b in _runs(mask) if trained]
+    try:
+        turns = sorted((int(a), int(b)) for a, b in recorded or [])
+    except (TypeError, ValueError):
+        turns = []
+    ok = bool(turns) and all(0 <= a < b <= len(mask) for a, b in turns) \
+        and all(p[1] <= q[0] for p, q in itertools.pairwise(turns)) \
+        and all(any(a <= r0 and r1 <= b for a, b in turns) for r0, r1 in runs)
+    return turns if ok else runs
 
 
 @dataclass
@@ -283,18 +304,18 @@ class Trajectory:
             mask = list(s.loss_mask)
             # Weights an earlier transform of the chain set, one per trained run (step_advantage's segmentation)
             weights = iter((getattr(s, "train_metadata", None) or {}).get("step_weights") or [])
-            # Turns an earlier transform of the chain masked (_apply records them): still steps, with masked=True, so
-            # every function of a chain sees the same turns under the same numbers
-            spans = [(start, end, True) for trained, start, end in _runs(mask) if trained]
-            spans += [(a, b, False) for a, b in (s.metadata or {}).get(MASKED_KEY) or []
-                      if 0 <= a < b <= len(mask) and not any(mask[a:b])]
-            spans.sort()
-            for k, (start, end, trained) in enumerate(spans):
+            # The turns as an earlier function of the chain left them (_apply records them), else the trained runs: a
+            # turn it masked, or rewrote partly as context only, is still one step, so every function of a chain sees
+            # the same turns under the same numbers
+            spans = _turns((s.metadata or {}).get(TURNS_KEY), mask)
+            for k, (start, end) in enumerate(spans):
                 following = spans[k + 1][0] if k + 1 < len(spans) else len(response)
                 action = tokenizer.decode(response[start:end])
                 observation = tokenizer.decode(response[end:following])
-                steps.append(Step(len(steps), action, observation, weight=float(next(weights, 1.0)) if trained else 1.0,
-                                  masked=not trained, _was_masked=not trained, _sample=i, _start=start, _end=end,
+                runs = _trained_runs(mask, start, end)
+                ws = [float(next(weights, 1.0)) for _ in range(runs)]  # one per trained run of the turn, all equal
+                steps.append(Step(len(steps), action, observation, weight=ws[0] if ws else 1.0, masked=not runs,
+                                  _was_masked=not runs, _sample=i, _start=start, _end=end,
                                   _original=(action, observation)))
         reward = next((s.metadata["reward"] for s in samples if (s.metadata or {}).get("reward") is not None), None)
         reward = None if reward is None else float(reward)
@@ -334,12 +355,18 @@ class Trajectory:
                 self.samples[step._sample].loss_mask[step._start:step._end] = [1] * (step._end - step._start)
         for i, steps in by_sample.items():
             sample = self.samples[i]
-            masked = [[s._start, s._end] for s in steps if s.masked]
-            if masked or (sample.metadata or {}).get(MASKED_KEY):
-                sample.metadata = {**(sample.metadata or {}), MASKED_KEY: masked}
+            sample.metadata = {**(sample.metadata or {}), TURNS_KEY: [[s._start, s._end] for s in steps]}
+            old_spans = (sample.train_metadata or {}).get("token_weight_spans")
+            if old_spans:  # an earlier function's weight_text spans on a turn this one masked go with the turn
+                cut = [(s._start, s._end) for s in steps if s.masked]
+                kept = [sp for sp in old_spans if not any(a < sp[1] and sp[0] < b for a, b in cut)]
+                if len(kept) != len(old_spans):
+                    sample.train_metadata = {**sample.train_metadata, "token_weight_spans": kept}
             if weighted:
-                sample.train_metadata = {**(sample.train_metadata or {}),
-                                         "step_weights": [float(s.weight) for s in steps if not s.masked]}
+                # one weight per trained run (step_advantage's segmentation): a turn rewritten partly as context only
+                # has several
+                sample.train_metadata = {**(sample.train_metadata or {}), "step_weights": [
+                    float(s.weight) for s in steps for _ in range(_trained_runs(sample.loss_mask, s._start, s._end))]}
             elif (sample.train_metadata or {}).get("step_weights"):
                 # every trained step back at 1 (e.g. an earlier function's weighted step now masked): a stale list
                 # would no longer match the trained runs
@@ -483,7 +510,9 @@ class Trajectory:
                     old, now = (owner._original[1], owner.observation) if owner is not None else ("", "")
                     piece, origin = _splice(self.tokenizer, list(response[a:b]), old, now)
                 ids += piece
-                mask += [int(trained and (o >= 0 or not self.mask_new_tokens)) for o in origin]
+                # an unchanged token keeps its mask (an earlier function's context-only text stays out of the loss)
+                mask += [int(s.loss_mask[a + o]) if o >= 0 else int(trained and not self.mask_new_tokens)
+                         for o in origin]
                 if log_probs is not None:  # 0 for text the policy did not sample (TIS is off for rewrites)
                     lps += [float(log_probs[a + o]) if o >= 0 else 0.0 for o in origin]
             s.tokens = list(s.tokens[:prompt]) + ids

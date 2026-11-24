@@ -38,7 +38,9 @@ not with its group.
 Under PPO (``--advantage-estimator ppo``) only the advantages are scaled: the
 returns are the critic's targets and stay as GAE computed them. The weights
 act before Miles' optional ``--normalize-advantages`` whitening, so with it on a
-weight scales the advantage before the batch is re-centred (approximate).
+weight scales the advantage before the batch is re-centred (approximate). REINFORCE++ (which Miles whitens always):
+the return of a failed trial is 0, so its weights have no effect (a warning says so); a successful trial's weights
+scale its return before the re-centring.
 
 Under context parallelism the advantages are this rank's zigzag chunks of the response; the weights are
 computed on the whole response and sliced the same way as Miles slices the loss masks.
@@ -142,6 +144,16 @@ def step_weight_postprocess(args, rollout_data, advantages, returns):
         return get_local_response_loss_masks([total[i]], [response[i]], [x], args.qkv_format,
                                              None if max_seq is None else [max_seq[i]])[0]
 
+    estimator = getattr(args, "advantage_estimator", "grpo")
+    meta = rollout_data.get("metadata") or []
+    if estimator.startswith("reinforce_plus_plus") and meta:
+        # REINFORCE++'s return is the trial's reward (0 for a failure) and Miles whitens after this hook: a weight on a
+        # failed trial multiplies 0 and has no effect (README "Algorithms")
+        weighted = [a for m, a in zip(meta, advantages) if m and (m.get("step_weights") or m.get("token_weight_spans"))]
+        idle = sum(1 for a in weighted if not torch.count_nonzero(a))
+        if idle:
+            logger.warning("[prl] step weights: %d weighted samples have a zero REINFORCE++ return (failed trials): "
+                           "their weights have no effect under this estimator", idle)
     return apply_step_weights(advantages, returns, rollout_data["loss_masks"], rollout_data.get("metadata"), to_local,
                               scale_returns=getattr(args, "advantage_estimator", "grpo") != "ppo",
                               values=rollout_data.get("values"))

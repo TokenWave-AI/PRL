@@ -262,6 +262,11 @@ async def run(samples: list[Any], tokenizer: Any, args: Any = None, strict: bool
                     raise ValueError("changed sample tokens directly and used the step API in one call; use one")
                 traj._apply()
                 changed = any(tuple(s.tokens) not in originals for s in traj.samples)
+                if changed and reroll is not None:
+                    # the branches start at token positions an earlier function recorded; a rewrite moves them
+                    raise ValueError(f"rewrote the trial after an earlier transform asked for a reroll (steps "
+                                     f"{[a['step'] for a in reroll['anchors']]}): the branch would start at the wrong "
+                                     f"token; put the transform that rerolls last in the chain")
                 reward_changed = traj.reward != traj._initial_reward
                 _check(original, traj.samples, changed, args, reward_changed)
                 if traj._extras:

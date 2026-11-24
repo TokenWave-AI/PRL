@@ -518,3 +518,50 @@ def test_a_reroll_after_an_earlier_function_masked_a_turn_replays_it(monkeypatch
     [request] = alone["reroll"]["anchors"]
     assert [t["step"] for t in request["turns"]] == [0, 1] and request["step"] == 2
     assert request["token_start"] == reference["token_start"]
+
+
+def test_a_context_only_rewrite_keeps_its_turn_one_step_for_the_next_function(monkeypatch):
+    """rewrite(mask_new=True)+atlas: the teacher's words, out of the loss, split the turn's trained run; the next
+    function still sees 3 turns, the rewritten one whole, and its weight covers both of that turn's runs."""
+    for key in ("PRL_TRANSFORM_ARGS", "PRL_TRANSFORM_MAX_FAILURES", "PRL_TRANSFORM_TIMEOUT"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr(core, "_failures", 0)
+    seen = []
+
+    def teach(traj):
+        traj.mask_new_tokens = True
+        traj.steps[1].edit_thinking("list again", "list again, the hidden files too")
+
+    def weigh(traj):
+        seen.append([(s.index, s.masked, s.thinking) for s in traj.steps])
+        traj.steps[1].weight = 0.5
+        traj.steps[2].mask()
+    fns = {"teach": teach, "weigh": weigh}
+    monkeypatch.setattr(core, "_resolve", lambda name: fns[name])
+    monkeypatch.setenv("PRL_TRANSFORM", "teach+weigh")
+    [out] = _run(_trial())
+    assert [(i, m) for i, m, _ in seen[0]] == [(0, False), (1, False), (2, False)]
+    assert "hidden files too" in seen[0][1][2]  # the teacher's words are part of the turn
+    assert out.train_metadata["step_weights"] == [1.0, 0.5, 0.5]  # turn 1: two trained runs around the new words
+    assert out.metadata["prl_transform"]["chain"][1]["status"] == "ok"
+
+
+def test_a_rewrite_after_a_reroll_in_the_chain_is_refused(monkeypatch):
+    """The reroll's token start was recorded by the first function; a later rewrite would move the turn under it."""
+    for key in ("PRL_TRANSFORM_ARGS", "PRL_TRANSFORM_MAX_FAILURES", "PRL_TRANSFORM_TIMEOUT"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setattr(core, "_failures", 0)
+
+    def fork(traj):
+        traj.steps[2].reroll(2, "verified")
+
+    def teach(traj):
+        traj.steps[1].edit_thinking("list again", "list again, the hidden files too")
+    fns = {"fork": fork, "teach": teach}
+    monkeypatch.setattr(core, "_resolve", lambda name: fns[name])
+    monkeypatch.setenv("PRL_TRANSFORM", "fork+teach")
+    record = _record(_run(_trial()))
+    assert record["chain"][1]["status"] == "error" and "put the transform that rerolls last" in record["chain"][1]["reason"]
+    assert [a["step"] for a in record["reroll"]["anchors"]] == [2]  # the first function's reroll stands, unmoved
+    with pytest.raises(ValueError, match="rerolls last"):
+        asyncio.run(core.run(_trial(), Tok(), strict=True))  # the pre-run check stops such a job
