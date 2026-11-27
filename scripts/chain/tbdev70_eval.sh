@@ -49,6 +49,13 @@ assert extra[extra.index('--use-session-server') + 1] == 'v2'
 assert extra[extra.index('--session-sample-picker-path') + 1] == 'prl.rollout.eval_sample_picker.latest_eval_leaf'
 from prl.rollout.eval_sample_picker import latest_eval_leaf
 assert latest_eval_leaf([], {}) == []
+# Only the generate/agent adapter reads PRL_EVAL_SANDBOX_RETRIES; on Miles' own generate function a trial the sandbox
+# service failed scores 0 however the knob is set, which the score cannot tell from a real failure.
+if int(env.get('PRL_EVAL_SANDBOX_RETRIES', '0')):
+    assert extra[extra.index('--custom-generate-function-path') + 1] == 'prl.rollout.harbor_training.generate', \
+        'PRL_EVAL_SANDBOX_RETRIES needs --custom-generate-function-path prl.rollout.harbor_training.generate'
+    assert extra[extra.index('--custom-agent-function-path') + 1] == 'prl.rollout.harbor_training.run', \
+        'PRL_EVAL_SANDBOX_RETRIES needs --custom-agent-function-path prl.rollout.harbor_training.run'
 concurrency = int(extra[extra.index('--sglang-server-concurrency') + 1])
 assert json.loads(env['HARBOR_ENV_KWARGS'])['prl_max_concurrent_trials'] == concurrency
 n = int(env['EVAL_N_SAMPLES'])

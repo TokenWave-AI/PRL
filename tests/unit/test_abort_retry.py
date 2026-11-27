@@ -186,3 +186,19 @@ def test_metric_counts_trials_kept_after_a_retry():
     assert "rollout/abort_retried_trials" not in compute(None, [SimpleNamespace(
         metadata={}, tokens=None, response_length=0, rollout_log_probs=None, loss_mask=[],
         get_reward_value=lambda args: 1.0)])
+
+
+def test_the_tbdev_eval_arms_wire_the_adapter_that_reads_the_retry_knob():
+    """PRL_EVAL_SANDBOX_RETRIES is read in harbor_training.generate. An eval arm that sets it without
+    --custom-generate-function-path runs on Miles' own generator, where a sandbox failure silently scores 0."""
+    import re
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    for arm in sorted((root / "configs/arms").glob("ota_eval_*.env")):
+        text = arm.read_text()
+        retries = re.search(r"^PRL_EVAL_SANDBOX_RETRIES=\$\{[^:]+:-(\d+)\}", text, re.MULTILINE)
+        if not retries or retries.group(1) == "0":
+            continue
+        assert "--custom-generate-function-path prl.rollout.harbor_training.generate" in text, arm.name
+        assert "--custom-agent-function-path prl.rollout.harbor_training.run" in text, arm.name

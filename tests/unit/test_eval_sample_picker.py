@@ -46,3 +46,18 @@ def test_missing_leaf_metadata_fails_loudly(monkeypatch):
     monkeypatch.setenv("MODE", "rollout")
     with pytest.raises(KeyError):
         latest_eval_leaf([SimpleNamespace(metadata={})], {})
+
+
+def test_an_aborted_trial_leaves_no_sample_so_the_adapter_can_run_it_again(monkeypatch):
+    """With PRL_EVAL_SANDBOX_RETRIES the adapter retries an ABORTED sample, which Miles only reports when the picker
+    returns nothing; a kept leaf would score the failed trial 0 and no retry would run."""
+    monkeypatch.setenv("MODE", "rollout")
+    aborted = {"agent": {"prl_evaluation": True, "prl_aborted": True}}
+    assert latest_eval_leaf([_sample(0), _sample(3)], aborted) == []
+
+
+@pytest.mark.parametrize("session", [{}, {"agent": None}, {"agent": {"prl_aborted": False}}])
+def test_a_finished_trial_is_picked_with_or_without_the_adapter(monkeypatch, session):
+    monkeypatch.setenv("MODE", "rollout")
+    leaves = [_sample(0, 1.0), _sample(3, 1.0)]
+    assert latest_eval_leaf(leaves, session) == [leaves[1]]
