@@ -23,7 +23,7 @@ However complex the operation on a trajectory, it can be written as one such fun
 ![PRL architecture: rollout, programmable transform, training signals, and policy update](assets/figures/overview.svg)
 
 - **One file**: write a function under `transforms/`; the file name is its name at run time.
-- **Several algorithms**: GRPO, PPO and REINFORCE++ all work; switching is `ALGO=`. Under REINFORCE++ a failed trajectory's return is 0, so Reweight acts on successful ones only (the log warns).
+- **Several algorithms**: GRPO, PPO and REINFORCE++ all work; switching is `ALGO=`.
 - **Cheap to try**: the repo ships 8 real trajectories to try a function on; every training job also runs your function on them first and does not start if it raises, times out or skips them all.
 - **Teacher / judge calls go through `ask`**: retries, rate limits, timeouts and fallback models are handled, and every call is recorded.
 - **Ready transforms and a branch template**: use them as they are or start from them; transforms chain (`rewrite+atlas`).

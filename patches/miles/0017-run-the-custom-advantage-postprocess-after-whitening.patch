@@ -1,0 +1,57 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+Date: Fri, 27 Nov 2026 12:00:00 +0900
+Subject: [PATCH] prl: run the custom advantage postprocess after whitening
+
+Patch 0002 calls --custom-advantage-postprocess-path right after the advantage estimator, before
+--normalize-advantages. prl.algo.step_advantage uses the hook to scale each token's advantage by its step's weight
+(A[token] = w * A), so with whitening on the weights act on an advantage that is re-centred afterwards: a zero weight
+becomes -mean/std (the step is pushed, not left out of training), every token of a failed trial (reward 0, advantage 0
+before whitening) ends up with the same value whatever its weight, and a weight below the batch mean flips sign. GRPO
+does not whiten, but PPO (with --normalize-advantages) and REINFORCE++ (which Miles requires it for) do, and
+configs/arms/ota_train_transform.env runs any transform under all three.
+
+Move the call after the whitening: the hook now scales the advantage the policy-gradient term actually uses, which is
+what the weights mean under every estimator. No effect on runs without --normalize-advantages.
+ miles/backends/training_utils/loss/objective.py | 19 +++++++++++--------
+ 1 file changed, 11 insertions(+), 8 deletions(-)
+
+diff --git a/miles/backends/training_utils/loss/objective.py b/miles/backends/training_utils/loss/objective.py
+index 8573e03..4d3715b 100644
+--- a/miles/backends/training_utils/loss/objective.py
++++ b/miles/backends/training_utils/loss/objective.py
+@@ -109,14 +109,6 @@ def compute_advantages_and_returns(
+         values=values,
+     )
+ 
+-    # prl: optional per-token rescaling of the estimator's advantages (e.g. step-level weights).
+-    if getattr(args, "custom_advantage_postprocess_path", None):
+-        from miles.utils.function_registry import load_function
+-
+-        advantages, returns = load_function(args.custom_advantage_postprocess_path)(
+-            args, rollout_data, advantages, returns
+-        )
+-
+     # Apply on-policy distillation KL penalty to advantages (orthogonal to advantage estimator)
+     if args.use_opd:
+         apply_opd_kl_to_advantages(
+@@ -129,6 +121,17 @@ def compute_advantages_and_returns(
+     if args.normalize_advantages:
+         advantages = normalize_advantages(args, advantages, loss_masks, total_lengths, response_lengths, max_seq_lens)
+ 
++    # prl: optional per-token rescaling of the estimator's advantages (e.g. step-level weights). After the whitening,
++    # which is the advantage the policy-gradient term uses: whitening a weighted advantage re-centres it, so a zero
++    # weight would become -mean/std (a push, not "this step does not train") and a weight below the batch mean would
++    # flip its sign. GRPO does not whiten; PPO with --normalize-advantages and REINFORCE++ do.
++    if getattr(args, "custom_advantage_postprocess_path", None):
++        from miles.utils.function_registry import load_function
++
++        advantages, returns = load_function(args.custom_advantage_postprocess_path)(
++            args, rollout_data, advantages, returns
++        )
++
+     rollout_data["advantages"] = advantages
+     rollout_data["returns"] = returns
+ 
+-- 
+2.43.0
+

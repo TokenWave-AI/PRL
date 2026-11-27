@@ -23,7 +23,7 @@
 ![PRL 架构：rollout、可编程的 transform、训练信号和策略更新](assets/figures/overview.svg)
 
 - **仅需单文件**：在 `transforms/` 下写一个函数，文件名就是运行时的名字。
-- **支持多算法**：GRPO / PPO / REINFORCE++ 三种算法都能用，换算法只改 `ALGO=`。REINFORCE++ 下失败轨迹的 return 是 0，所以 Reweight 只对成功的轨迹起作用（日志会警告）。
+- **支持多算法**：GRPO / PPO / REINFORCE++ 三种算法都能用，换算法只改 `ALGO=`。
 - **轻量化试错**：仓库自带 8 条真实轨迹供试跑；训练作业开头也会先试跑你的函数，报错、超时或全部跳过就不开训。
 - **教师 / 判官调用交给 `ask`**：重试、限流、超时、换备选模型，每次调用都存档。
 - **现成 transform 和分支模板**：直接用或在上面改；transform 可以串联（`rewrite+atlas`）。

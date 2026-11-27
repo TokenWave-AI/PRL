@@ -36,8 +36,17 @@ def test_transform_arms() -> None:
     ppo = arm_env("ota_train_transform", PRL_RUN_ID="r1", TRANSFORM="my_mask", ALGO="ppo")
     base = arm_env("ota_train_full_ppo_b32", PRL_RUN_ID="r1")
     assert diff(base, ppo) == judge | {"PRL_TRANSFORM", "PRL_TRANSFORM_ARGS", "TRANSFORM", "ALGO",
-                                       "RUN_DIR", "HARBOR_TRIALS_DIR"}
+                                       "RUN_DIR", "HARBOR_TRIALS_DIR", "HARBOR_AGENT_MAX_ITERATIONS"}
     assert ppo["RUN_DIR"].endswith("/runs/ppo_ota_train_tf_my_mask_r1") and ppo["NUM_ROLLOUT"] == "88"
+
+
+def test_no_algorithm_of_a_transform_caps_the_turns() -> None:
+    """The PPO arm inherits common_ota's 32-turn cap, the GRPO and REINFORCE++ arms unset it. A transform compared
+    across algorithms, and against the uncapped TB-dev eval arm, must not differ in the cap as well."""
+    assert "HARBOR_AGENT_MAX_ITERATIONS" in arm_env("ota_train_full_ppo_b32", PRL_RUN_ID="r1")
+    for algo in ("grpo", "ppo", "reinforce_plus_plus"):
+        tf = arm_env("ota_train_transform", PRL_RUN_ID="r1", TRANSFORM="my_mask", ALGO=algo)
+        assert "HARBOR_AGENT_MAX_ITERATIONS" not in tf, algo
 
 
 def test_transform_smoke_arms_and_args_file(tmp_path) -> None:

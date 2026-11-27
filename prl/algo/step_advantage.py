@@ -36,11 +36,20 @@ prl/algo/added_rewards.py for a trial whose step was rerolled with ``credit="sub
 not with its group.
 
 Under PPO (``--advantage-estimator ppo``) only the advantages are scaled: the
-returns are the critic's targets and stay as GAE computed them. The weights
-act before Miles' optional ``--normalize-advantages`` whitening, so with it on a
-weight scales the advantage before the batch is re-centred (approximate). REINFORCE++ (which Miles whitens always):
-the return of a failed trial is 0, so its weights have no effect (a warning says so); a successful trial's weights
-scale its return before the re-centring.
+returns are the critic's targets and stay as GAE computed them.
+
+A weight of 0 is not the same as ``step.mask()``: it removes the step from the
+policy-gradient term only. Its tokens keep ``loss_mask`` 1, so they stay in the
+per-token loss denominator and in the KL term, and in the entropy and clip
+metrics; ``step.mask()`` clears the loss mask and takes them out of all of them.
+A transform that wants a step gone from training entirely uses ``step.mask()``.
+
+The weights act after Miles' optional ``--normalize-advantages`` whitening
+(patches/miles/0017), so ``w`` scales the advantage the policy-gradient term
+uses under every estimator, including PPO with whitening and REINFORCE++ (which
+Miles whitens always). Before that patch they acted before it, and the whitening
+re-centred them: a zero weight became -mean/std, and every token of a failed
+trial got the same value whatever its weight.
 
 Under context parallelism the advantages are this rank's zigzag chunks of the response; the weights are
 computed on the whole response and sliced the same way as Miles slices the loss masks.
@@ -144,16 +153,6 @@ def step_weight_postprocess(args, rollout_data, advantages, returns):
         return get_local_response_loss_masks([total[i]], [response[i]], [x], args.qkv_format,
                                              None if max_seq is None else [max_seq[i]])[0]
 
-    estimator = getattr(args, "advantage_estimator", "grpo")
-    meta = rollout_data.get("metadata") or []
-    if estimator.startswith("reinforce_plus_plus") and meta:
-        # REINFORCE++'s return is the trial's reward (0 for a failure) and Miles whitens after this hook: a weight on a
-        # failed trial multiplies 0 and has no effect (README "Algorithms")
-        weighted = [a for m, a in zip(meta, advantages) if m and (m.get("step_weights") or m.get("token_weight_spans"))]
-        idle = sum(1 for a in weighted if not torch.count_nonzero(a))
-        if idle:
-            logger.warning("[prl] step weights: %d weighted samples have a zero REINFORCE++ return (failed trials): "
-                           "their weights have no effect under this estimator", idle)
     return apply_step_weights(advantages, returns, rollout_data["loss_masks"], rollout_data.get("metadata"), to_local,
                               scale_returns=getattr(args, "advantage_estimator", "grpo") != "ppo",
                               values=rollout_data.get("values"))
