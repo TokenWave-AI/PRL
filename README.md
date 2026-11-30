@@ -151,13 +151,11 @@ Every run trains Qwen3.5-9B on OpenThoughts-Agent-v1-RL and evaluates it on Open
 | a teacher rewrites (the rewritten text is context only) | `rewrite` (`mask_new=True`) | 53.59% |
 | a teacher inserts a sentence into the thinking | | 54.03% |
 | **Reroll** | | |
-| the policy starts over from a step the teacher picks | `rewrite` (`added="reroll"`) | 52.59% |
+| a judge's hint, then the policy retries from the first wrong step | `hint_reroll` | 58.82% |
 
 The rows without a transform, on the quick start's site profile: Baseline `CHAIN=eval_base`, GRPO `CHAIN=train_eval ARM=ota_train_full_noturncap_b32 PRL_RUN_ID=grpo`, PPO `CHAIN=smoke_ppo TRANSFORM=atlas PRL_RUN_ID=ppo_smoke` once (the smoke tries a transform; its receipt then serves any), then `CHAIN=train_eval ARM=ota_train_full_ppo_b32 ALGO=ppo PRL_RUN_ID=ppo` (each with `bash scripts/submit.sh`; GRPO uses the quick start's smoke receipt).
 
 Reweight, Rewrite and Reroll all train end to end in a full run; how best to use a teacher's rewrites and branches is still wide open, and we encourage you to explore more ideas on top of this.
-
-<!-- The synchronous reroll run goes under Reroll once its evaluation finishes. -->
 
 ## Quick start
 

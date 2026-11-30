@@ -151,13 +151,11 @@ PRL_SITE=mysite TRANSFORM=atlas bash scripts/quickstart.sh
 | 教师改写（改写部分只做上下文） | `rewrite`（`mask_new=True`） | 53.59% |
 | 教师在 thinking 里插一句 | | 54.03% |
 | **Reroll** | | |
-| 策略从教师选定步重来 | `rewrite`（`added="reroll"`） | 52.59% |
+| 判官给提示，策略从第一个错步重来 | `hint_reroll` | 58.82% |
 
 不带 transform 的几行，用快速开始的站点配置复现：基座 `CHAIN=eval_base`，GRPO `CHAIN=train_eval ARM=ota_train_full_noturncap_b32 PRL_RUN_ID=grpo`，PPO 先跑一次 `CHAIN=smoke_ppo TRANSFORM=atlas PRL_RUN_ID=ppo_smoke`（烟测要带一个 transform，收据之后对任何 transform 都有效），再 `CHAIN=train_eval ARM=ota_train_full_ppo_b32 ALGO=ppo PRL_RUN_ID=ppo`（都用 `bash scripts/submit.sh` 提交；GRPO 用快速开始那次烟测的收据）。
 
 Reweight、Rewrite、Reroll 三层都能在完整训练里跑通；教师的改写和分支怎么用好还有很大探索空间，欢迎大家在此基础上开发更多玩法。
-
-<!-- 同步训练的 reroll 评测完后补在 Reroll 下面。 -->
 
 ## 快速开始
 
