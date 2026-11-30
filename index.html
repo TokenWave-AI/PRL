@@ -328,7 +328,7 @@ Try your own approach.</h2></div><p class="prose" data-field="exploreBody">PRL i
           <div class="chart-legend"><span><i class="legend-base"></i>Baseline / standard RL</span><span><i class="legend-reweight"></i>Reweight</span><span><i class="legend-rewrite"></i>Rewrite</span><span><i class="legend-reroll"></i>Reroll</span></div>
           <figcaption data-field="benchmarkNote">Model: Qwen3.5-9B. Training: OpenThoughts-Agent-v1-RL. Evaluation: OpenThoughts-TB-dev.</figcaption>
         </figure>
-        <p class="prose results-body" data-field="resultsBody">Reweight, Rewrite, and Reroll have all run through the full training pipeline. Reweight performed best in these initial runs, while the teacher-editing and reroll configurations leave room for further exploration. The transforms and templates are available as starting points for your own experiments.</p>
+        <p class="prose results-body" data-field="resultsBody">Reweight, Rewrite, and Reroll have all run through the full training pipeline. These are early results, and how best to use each operation is still open for further exploration. The transforms and templates are available as starting points for your own experiments.</p>
         <figure class="benchmark curve-figure">
           <div class="figure-heading"><div><span class="figure-index">FIG. 03 / Training reward (%)</span><h3 data-field="curveTitle">Similar training reward, different held-out results.</h3></div></div>
           <div id="curve" class="curve" role="img"></div>
@@ -404,7 +404,7 @@ Your next transform.</h2><a href="#resources" class="button solid">Explore PRL <
     "benchmarkNote": "Model: Qwen3.5-9B. Training: OpenThoughts-Agent-v1-RL. Evaluation: OpenThoughts-TB-dev.",
     "curveTitle": "Similar training reward, different held-out results.",
     "curveNote": "Faint lines: training reward on each of 68 updates (32 tasks × 8 attempts). Solid lines: the mean of the last 8. Both runs rise alike, from about 57% in the first quarter of training to 67% in the last; the gap appears on held-out TB-dev, 58.09% versus 54.32%.",
-    "resultsBody": "Reweight, Rewrite, and Reroll have all run through the full training pipeline. Reweight performed best in these initial runs, while the teacher-editing and reroll configurations leave room for further exploration. The transforms and templates are available as starting points for your own experiments.",
+    "resultsBody": "Reweight, Rewrite, and Reroll have all run through the full training pipeline. These are early results, and how best to use each operation is still open for further exploration. The transforms and templates are available as starting points for your own experiments.",
     "startTitle": "Write a function.\nRun an experiment.",
     "startBody": "Start with the 8 recorded training trajectories included in the repository. Check a transform without a GPU, inspect its decisions and model calls, then connect it to cluster training.",
     "startNote": "Local checks need Python 3.10+ and a tokenizer. Model calls and cluster training need additional setup.",
@@ -479,10 +479,10 @@ Your next transform.</h2><a href="#resources" class="button solid">Explore PRL <
     },
     {
       "id": "reroll",
-      "label": "Reroll from a teacher-selected step",
+      "label": "Judge hint, reroll from the first wrong step",
       "family": "reroll",
-      "score": 52.59,
-      "detail": "rewrite · added=reroll"
+      "score": 58.82,
+      "detail": "hint_reroll"
     }
   ],
   "curves": {
