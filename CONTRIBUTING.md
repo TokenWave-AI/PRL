@@ -29,7 +29,7 @@ prl/
   transforms/          the framework: core.py (hook, checks, records), api.py (Step / Trajectory), check.py (pre-run check)
   rollout/             Miles entry points: Harbor generate/agent adapters, branching, session sample picker/postprocessor
   algo/                step_advantage.py (trainer hook), llm_client.py (model calls), labeler.py (ATLAS judge),
-                       added_rewards.py (reward post-process: length penalty), fused_logprob.py (memory-light log-probs)
+                       added_rewards.py (reward post-process: the group credit of rerolled branches, member / subgroup / verified; optional length penalty), fused_logprob.py (memory-light log-probs)
   sandbox/             task template manifest resolution
   datasets/            dataset converter (harbor/: Harbor task dirs -> Miles JSONL)
 configs/
@@ -44,8 +44,8 @@ scripts/
   pjm/, pbs/, local/   submit.sh + job.sh per scheduler (Fujitsu PJM, PBS Pro, none: this machine)
   compat/              apptainer on SingularityCE; the image's Python as the host Python
   chain/               the chain steps: smoke, acceptance, full training, export, eval, task_check, replay
-  lib/                 chain.sh (the steps), submit_chain.sh, env.sh, container_main.sh, relay.sh, guard.sh,
-                       transform_check.sh (the in-job check), archive_trials.sh
+  lib/                 chain.sh (the steps), chain_worker.sh, submit_chain.sh, env.sh, container_main.sh, relay.sh,
+                       guard.sh, transform_check.sh (the in-job check), archive_trials.sh
   checks/              what a job runs to check itself: smoke preflight and acceptance, find_smoke.py (the receipt
                        a training job needs), the training watchdog, sandbox and task (oracle / nop) checks
   run_job.sh, run.sh   one Miles run: site + arm -> container

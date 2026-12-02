@@ -51,7 +51,7 @@ from pathlib import Path
 from typing import Any
 
 from prl.transforms.api import CREDITS, MAX_BRANCHES, Step, Trajectory  # noqa: F401 -- re-exported
-from prl.transforms.ask import Unanswered, _calls, ask  # noqa: F401 -- re-exported
+from prl.transforms.ask import Unanswered, _calls, _pending, ask  # noqa: F401 -- re-exported
 from prl.transforms.tokens import _runs, _splice  # noqa: F401 -- re-exported (tests)
 
 logger = logging.getLogger(__name__)
@@ -254,12 +254,20 @@ async def run(samples: list[Any], tokenizer: Any, args: Any = None, strict: bool
         traj = None
         mine: list[dict[str, Any]] = []
         token = _calls.set(mine)
+        asked: list[Any] = []
+        pending = _pending.set(asked)
         try:
             traj = Trajectory.of(samples, tokenizer)
             trial_dir = traj.trial_dir
+            # to_thread copies the context, so ask() from a plain function registers its coroutine here too
             call = fn(traj, **params) if inspect.iscoroutinefunction(fn) else asyncio.to_thread(fn, traj, **params)
             # Synchronous training waits for its slowest trial; a hung model call must not hold the whole step
             out = await asyncio.wait_for(call, timeout)
+            if unawaited := [c for c in asked if inspect.getcoroutinestate(c) == inspect.CORO_CREATED]:
+                for c in unawaited:
+                    c.close()  # no "never awaited" warning on top of this error
+                raise TypeError(f"called ask() {len(unawaited)} time(s) without await: the model was never asked; "
+                                "write `async def` and `await ask(...)`")
             if timeout and time.time() - t0 > timeout * 1.05:  # wait_for could not act: the event loop was held
                 logger.warning("[prl] transform %s took %.0f s, past PRL_TRANSFORM_TIMEOUT (%.0f s): an async function "
                                "blocks the event loop (a blocking call inside async def), holding the other trials",
@@ -329,6 +337,7 @@ async def run(samples: list[Any], tokenizer: Any, args: Any = None, strict: bool
             entry.update(status="error", reason=f"{type(exc).__name__}: {exc}"[:2000])
         finally:
             _calls.reset(token)
+            _pending.reset(pending)
         if mine:
             usage = [c.get("usage_total") or {} for c in mine]
             entry["calls"] = {"n": len(mine), "prompt_tokens": sum(u.get("prompt_tokens") or 0 for u in usage),

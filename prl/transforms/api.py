@@ -401,7 +401,7 @@ class Trajectory:
         trial's sample (a subgroup's advantage starts there). The turns' rewrites go into this request only; the
         trial's own text is restored, so it trains as generated."""
         if len(self.samples) > 1:
-            raise ValueError("reroll: not for a trial split by a summary")
+            raise ValueError("reroll: not for a trial split by a summary; check traj.split first (and return the trial as it is)")
         rewritten = [s.index for s in self.steps if s._rewritten()]
         start = self.task.find(USER_START)
         end = self.task.find(TURN_END, start)
@@ -464,7 +464,8 @@ class Trajectory:
         changed text is encoded anew (log probs 0: the policy did not sample it); a deleted turn goes with the message
         after it. Weight-version spans follow their turns."""
         if len(self.samples) > 1:
-            raise ValueError("rewriting a trial split by a summary (several leaves) is not supported")
+            raise ValueError("rewriting a trial split by a summary (several leaves) is not supported; check traj.split "
+                             "first (and return the trial as it is)")
         if self.steps[-1].deleted:
             raise ValueError("the last turn (the task's completion) cannot be deleted")
         for i in which:

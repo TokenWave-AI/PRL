@@ -44,6 +44,7 @@ from typing import Any
 
 from prl.algo import labeler
 from prl.transforms import Step, Trajectory
+from prl.transforms.api import CREDITS
 from prl.transforms.core import _resolve
 
 VIEWS = ("trial", "group")
@@ -89,6 +90,8 @@ async def allocate_fixed(traj: Trajectory, anchors: list[Step], n: int = 1, only
 SELECT = {"middle": select_middle, "teacher": select_teacher, "first_bad": select_first_bad,
           "surprisal": select_surprisal}
 ALLOCATE = {"fixed": allocate_fixed}
+# Named in transforms/README.md as planned: refused by name, so the message says so (not "no transforms/<name>.py")
+PLANNED = {"select": ("entropy", "post_tool_entropy")}
 
 
 def _plugin(spec: Any, builtin: dict[str, Any], kind: str) -> tuple[str, Any, dict[str, Any]]:
@@ -99,6 +102,9 @@ def _plugin(spec: Any, builtin: dict[str, Any], kind: str) -> tuple[str, Any, di
         name, params = spec["name"], {k: v for k, v in spec.items() if k != "name"}
     else:
         raise ValueError(f"{kind} must be a name or {{'name': ..., params}}, got {spec!r}")  # noqa: TRY004 -- a config value
+    if name in PLANNED.get(kind, ()):
+        raise ValueError(f"{kind} {name!r} is planned, not implemented yet; built in: {sorted(builtin)}, or the name of "
+                         f"your own transforms/<name>.py")
     fn = builtin.get(name) or _resolve(name)
     return name, fn, params
 
@@ -117,6 +123,11 @@ def _step(traj: Trajectory, x: Any) -> Step:
 
 async def branch(traj: Trajectory, select: Any = "middle", allocate: Any = "fixed", credit: str = "member",
                  min_step: int = 1, max_anchors: int = 1, hint: str | None = None) -> Trajectory:
+    # Checked first: a wrong credit used to surface only at step.reroll, after select had spent its model call
+    if credit == "value":
+        raise ValueError("credit 'value' is planned, not implemented yet; use one of " + ", ".join(CREDITS))
+    if credit not in CREDITS:
+        raise ValueError(f"credit must be one of {CREDITS}, got {credit!r}")
     s_name, s_fn, s_params = _plugin(select, SELECT, "select")
     a_name, a_fn, a_params = _plugin(allocate, ALLOCATE, "allocate")
     if a_fn is allocate_fixed:

@@ -27,8 +27,8 @@ Parameters (the defaults give the table above):
 steps leave the loss, as in ATLAS). A strict trial with no step left to train gets weight 0 on every step (no push,
 its tokens stay in the per-token normalization) instead of being left out as a whole. A passed trial in a group that
 passed every time has advantage 0, so its bad steps are not pushed either. For GRPO (one advantage sign per trial),
-not PPO (the critic sets each token's sign); under REINFORCE++ a failed trial's return is 0, so only the weights on
-passed trials act. A trial the judge could not grade is skipped: it trains
+not PPO (the critic sets each token's sign). Under REINFORCE++ the weights act on the whitened advantage
+(patches/miles/0017), so the weights of failed trials act too. A trial the judge could not grade is skipped: it trains
 as plain GRPO. The judge's request and answer are in ``<trial_dir>/atlas_labels.json``; the grades also in
 ``traj.record["atlas_signed"]`` (rollout/atlas_signed/* metrics, prl/rollout/rollout_metrics.py).
 """

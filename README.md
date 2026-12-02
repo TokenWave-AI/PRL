@@ -33,7 +33,7 @@ However complex the operation on a trajectory, it can be written as one such fun
 [ATLaS: Agent Tuning via Learning Critical Steps](https://arxiv.org/abs/2503.02197) (Chen et al., ACL 2025): a judge picks the critical steps of a trajectory; only those train, the others do not:
 
 ```python
-# transforms/atlas.py   at run time: TRANSFORM=atlas
+# transforms/atlas.py (simplified)   at run time: TRANSFORM=atlas
 from prl.algo import labeler
 from prl.transforms import Trajectory
 
@@ -95,6 +95,8 @@ You change the text of the trajectory itself. The framework re-encodes only what
 |---|---|---|
 | change reasoning / command / terminal output | `step.edit_thinking(old, new)`, `step.set_command({...})`, `step.set_terminal("...")` | re-encodes only the changed parts; the rewritten text can be context only, out of the loss |
 | delete a whole turn | `step.delete()` | |
+
+A trajectory that the context summary split into parts cannot be rewritten either: check `traj.split` first.
 
 ### Reroll: try again from a step
 
@@ -205,7 +207,7 @@ If Docker is on another machine than the cluster, please repeat steps 1–4 ther
 PRL_SITE=mysite bash scripts/quickstart.sh
 ```
 
-With `DRY_RUN=1` in front, it only prints the scheduler command. If the queue is busy, you can choose another with `QUEUE=<queue>` (for a short debug queue, add `ELAPSE=01:00:00`).
+With `DRY_RUN=1` in front, it only prints the scheduler command. If the queue is busy, you can choose another with `QUEUE=<queue>` (for a short debug queue, add `ELAPSE=01:00:00`; PBS and PJM sites, a `local` site has no queue).
 
 **7. See the first update** in the run's `train.log` (the path step 6 printed):
 
@@ -232,17 +234,17 @@ PRL_SITE=mysite bash scripts/quickstart.sh                 # on the cluster, as 
 **① Write a function.** In `transforms/my_transform.py`, write a function of the same name (file name, function name and run-time name agree):
 
 ```python
-def my_transform(traj, **params):
+def my_transform(traj, threshold: float = 0.5):
     for step in traj.steps:
         ...                 # read the step, decide how much / what it trains, whether to try again (see above)
     return traj             # change nothing = plain GRPO
 ```
 
-- **Input** `traj`: one finished, graded trajectory. `traj.task` is the task's prompt (the harness's whole first prompt, the task inside it), `traj.reward` the test reward (0 / 1), `traj.steps`
+- **Input** `traj`: one finished, graded trajectory. `traj.task` is the task's prompt (the harness's whole first prompt, the task inside it), `traj.reward` the test reward (0–1, writable), `traj.steps`
   its turns (one turn = one model call), each with `step.thinking`, `step.command` and `step.terminal` (the terminal output after it ran).
 - **Output**: the same `traj`; the marks you put on its steps are the output.
-- **Parameters**: the function's keyword arguments are its run-time settings (`PRL_TRANSFORM_ARGS='{"other_weight": 0.3}'`).
-- To ask a model, write `async def` and `await ask(...)` (`from prl.transforms import ask`); otherwise a plain function. It is called once per trajectory.
+- **Parameters**: the function's keyword arguments are its run-time settings (`PRL_TRANSFORM_ARGS='{"threshold": 0.3}'`). Name each one: a misspelled name then fails the check, while `**params` would accept it silently.
+- To ask a model, write `async def` and `await ask(...)` (`from prl.transforms import ask`; an `ask` that is not awaited fails the check); otherwise a plain function. It is called once per trajectory.
 
 **② Try it on recorded trajectories (no GPU).** The repo ships 8 real training trajectories; this check runs your function on them, model calls included, and writes each decision to an output directory. With Python ≥ 3.10, from the repository root:
 
@@ -250,10 +252,10 @@ def my_transform(traj, **params):
 python3 -m venv .venv && . .venv/bin/activate && pip install -e '.[check]'
 hf download Qwen/Qwen3.5-9B tokenizer.json --local-dir tokenizer   # the model's tokenizer
 PRL_TRANSFORM=my_transform MODEL_HF_DIR=tokenizer \
-PRL_TRANSFORM_CHECK_OUT=/tmp/check python -m prl.transforms.check
+PRL_TRANSFORM_CHECK_OUT=/tmp/check_$(date +%s) python -m prl.transforms.check   # a new, empty directory each run
 ```
 
-It prints one line per trajectory and ends with `passed` (or `FAILED` and the reason); `transform.json` in each trajectory's output directory records what your function changed. If your function calls a model, it uses the judge of your site profile: please run `set -a; source configs/sites/mysite.env; set +a` after the download. More on the output: [`transforms/README.md`](transforms/README.md#checking-a-function-offline).
+It prints one line per trajectory and ends with `passed` (or `FAILED` and the reason); `transform.json` in each trajectory's output directory records what your function changed. If your function calls a model, it uses the judge of your site profile: please run `set -a; source configs/sites/mysite.env; set +a` after the download (the profile points `HF_HOME` at the cluster's cache, where the download would fail). More on the output: [`transforms/README.md`](transforms/README.md#checking-a-function-offline).
 
 **③ Train and evaluate it:**
 

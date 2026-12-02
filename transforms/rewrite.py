@@ -36,7 +36,7 @@ only; the trial trains as sampled, and the reroll's own verifier reward makes it
 ``reroll_successes``: passing trials too. The answer is {"edits": [...], "reroll": <step> | null, "reason": ...}; the
 edits are delete / edit_thinking / set_command on turns before the reroll step (the replay's terminal output is real),
 within ``fix_max_change_share`` if set. ``reroll_n`` branches from that step (default 1), trained as ``reroll_credit``
-says (``member``, default, or ``subgroup``; prl/transforms/api.py ``Step.reroll``).
+says (``member``, default, ``subgroup`` or ``verified``; prl/transforms/api.py ``Step.reroll``).
 """
 
 from __future__ import annotations

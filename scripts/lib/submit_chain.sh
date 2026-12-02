@@ -76,8 +76,24 @@ if has eval_hf; then  # its name in the record: the checkpoint evaluated
   vars=$vars,MODEL_HF_DIR=${MODEL_HF_DIR:?eval_hf evaluates MODEL_HF_DIR, an exported checkpoint}
   record=$PRL_EXT/submissions/${PRL_SITE}_eval_hf_$(basename "$MODEL_HF_DIR")_$(date -u +%Y%m%d%H%M)
 fi
+# Every arm of the chain is checked first: an arm that refuses these settings must stop the submission with its own
+# message (the receipt lookup below reads arm settings too, and on a refusing arm reported a missing smoke).
+# nodes: the most any arm of the chain runs on (NNODES; chain.sh start_workers makes the others Ray workers)
+has train_eval && : "${ARM:?} ${PRL_RUN_ID:?}"
+nodes=1 arms=()
+if has smoke; then arms+=("$SMOKE_ARM"); fi
+if has smoke_grpo || has smoke_ppo; then arms+=("${ARM:-ota_train_smoke_transform}"); fi
+if has train_eval; then arms+=("$ARM"); fi
+for a in "${arms[@]}"; do
+  # an arm that refuses these settings (an algorithm it does not support, a missing variable) stops the submission
+  # here, not after the job queued; the PPO smoke's arm needs its job's PRL_PPO_SMOKE_ROLLOUTS and is not checked
+  if ! n=$(arm_setting NNODES "$a"); then
+    has smoke_ppo && continue
+    echo "ARM $a does not accept ALGO=$ALGO TRANSFORM=${TRANSFORM:-} (the message above)" >&2; exit 1
+  fi
+  [ "${n:-1}" -le "$nodes" ] || nodes=$n
+done
 if has train_eval; then
-  : "${ARM:?} ${PRL_RUN_ID:?}"
   record=$PRL_EXT/submissions/${PRL_SITE}_$PRL_RUN_ID
   vars=$vars,ARM=$ARM,ALGO=$ALGO,PRL_RUN_ID=$PRL_RUN_ID
   if has smoke; then
@@ -95,20 +111,6 @@ if has train_eval; then
   elapse=168:00:00
 fi
 elapse=${ELAPSE:-$elapse}
-# nodes: the most any arm of the chain runs on (NNODES; chain.sh start_workers makes the others Ray workers)
-nodes=1 arms=()
-if has smoke; then arms+=("$SMOKE_ARM"); fi
-if has smoke_grpo || has smoke_ppo; then arms+=("${ARM:-ota_train_smoke_transform}"); fi
-if has train_eval; then arms+=("$ARM"); fi
-for a in "${arms[@]}"; do
-  # an arm that refuses these settings (an algorithm it does not support, a missing variable) stops the submission
-  # here, not after the job queued; the PPO smoke's arm needs its job's PRL_PPO_SMOKE_ROLLOUTS and is not checked
-  if ! n=$(arm_setting NNODES "$a"); then
-    has smoke_ppo && continue
-    echo "ARM $a does not accept ALGO=$ALGO TRANSFORM=${TRANSFORM:-} (the message above)" >&2; exit 1
-  fi
-  [ "${n:-1}" -le "$nodes" ] || nodes=$n
-done
 
 submit_job() {
   local cmd=("$@")

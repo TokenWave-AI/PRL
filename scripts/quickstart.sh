@@ -2,7 +2,7 @@
 # The quick start in one command: train Qwen3.5-9B on OpenThoughts-Agent-v1-RL with a transform, then evaluate it on
 # OpenThoughts-TB-dev, on a site set up as docs/setup.md says (one node of 4 GPUs with >= 90 GB each, >= 768 GB of
 # host RAM). The default transform is signed ATLAS as in the README's results (58.09% with the judge gpt-6.1-sol at
-# reasoning effort low, set in the site profile). From the repo root:
+# reasoning effort low, set by its arm configs/arms/ota_train_atlas_signed.env; a site profile value overrides it). From the repo root:
 #   PRL_SITE=<site> bash scripts/quickstart.sh                          # signed ATLAS
 #   PRL_SITE=<site> TRANSFORM=my_transform bash scripts/quickstart.sh   # your function, transforms/my_transform.py
 #   PRL_SITE=<site> TRANSFORM=atlas PRL_TRANSFORM_ARGS='{"other_weight": 0.3}' PRL_RUN_ID=atlas03 bash scripts/quickstart.sh

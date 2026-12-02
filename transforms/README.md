@@ -61,7 +61,7 @@ In a chain, a function gets the steps as the one before left them: `step.weight 
 - `rewrite` with `mask_new=True`: the teacher's text is context only, out of the loss; only the policy's own tokens
   train. In our experiments, training on the teacher's text directly pushed the entropy up and made the log-probs
   drift.
-- A trajectory that the context summary split into several parts (`len(traj.samples) > 1`) cannot be rewritten.
+- A trajectory that the context summary split into several parts (`traj.split`) cannot be rewritten: check it first.
 
 ### Branches
 
@@ -229,8 +229,9 @@ from the critic).
 ## 5. Settings
 
 In a job, set them in the site profile (`configs/sites/<site>.env`) or an arm: a PBS or PJM job does not see the
-environment of the shell that submits it, apart from `TRANSFORM` and `PRL_TRANSFORM_ARGS` (a `local` site's job, a
-child of that shell, does). A setting for every run, e.g. `PRL_EVAL_SANDBOX_RETRIES`, belongs in the site profile.
+environment of the shell that submits it, apart from the submission's own settings (`TRANSFORM`, `ARM`, `ALGO`,
+`MODEL`, `PRL_RUN_ID` and the like, scripts/lib/submit_chain.sh) and `PRL_TRANSFORM_ARGS`, which the submission saves to a file
+the job reads (a `local` site's job, a child of that shell, sees everything). A setting for every run, e.g. `PRL_EVAL_SANDBOX_RETRIES`, belongs in the site profile.
 
 | Environment variable | Default | |
 |---|---|---|
@@ -240,7 +241,7 @@ child of that shell, does). A setting for every run, e.g. `PRL_EVAL_SANDBOX_RETR
 | `PRL_TRANSFORM_MAX_FAILURES` | 32 | failures in a row that stop training (0: never) |
 | `PRL_REROLL_TIMEOUT` | 0 (no limit) | seconds allowed for one branch; a branch that takes longer is not added |
 | `PRL_REROLL_CONCURRENCY` | 32 | branches running at once per rollout worker |
-| `PRL_JUDGE_*`, `PRL_JUDGE_FALLBACK_MODELS` | see the judge settings | the model `ask` uses, its key file, concurrency, fallback models |
+| `PRL_JUDGE_*`, `PRL_JUDGE_FALLBACK_MODELS` | see the judge settings | the model `ask` uses, its key file, concurrency (32 in a job, from `configs/arms/ota_judge.env`; 64 in the offline check, which does not read the arm), fallback models |
 
 ## 6. Ready transforms
 

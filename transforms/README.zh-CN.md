@@ -57,7 +57,7 @@ keystrokes 以 `\n` 结尾才执行，`C-c` 这类是按键，空的表示等待
 - 改写的文字不是策略采样的，所以要关掉 `--use-tis` 和 `--use-rollout-logprobs`。
 - `rewrite` 的 `mask_new=True`：教师写的文字只做上下文、不进 loss，只训练策略自己的 token。我们的实验里，直接训练教师的文字会推高熵、
   让 logprob 漂移。
-- 被上下文总结切成几段的轨迹（`len(traj.samples) > 1`）不能改写。
+- 被上下文总结切成几段的轨迹（`traj.split`）不能改写：请先检查。
 
 ### 分支
 
@@ -200,7 +200,8 @@ TRANSFORM=branch PRL_TRANSFORM_ARGS='{"select": "first_bad", "allocate": {"name"
 ## 5. 配置
 
 作业里的设置写在站点配置（`configs/sites/<site>.env`）或 arm 里：PBS 和 PJM 的作业看不到提交它的 shell 里的环境变量，
-`TRANSFORM` 和 `PRL_TRANSFORM_ARGS` 除外（`local` 站点的作业是这个 shell 的子进程，看得到）。每次运行都要的设置，
+只有提交本身的设置（`TRANSFORM`、`ARM`、`ALGO`、`MODEL`、`PRL_RUN_ID` 等，见 scripts/lib/submit_chain.sh）和 `PRL_TRANSFORM_ARGS`
+（提交时存成文件，作业从文件读）会带过去（`local` 站点的作业是这个 shell 的子进程，全部看得到）。每次运行都要的设置，
 比如 `PRL_EVAL_SANDBOX_RETRIES`，写在站点配置里。
 
 | 环境变量 | 默认 | |
@@ -211,7 +212,7 @@ TRANSFORM=branch PRL_TRANSFORM_ARGS='{"select": "first_bad", "allocate": {"name"
 | `PRL_TRANSFORM_MAX_FAILURES` | 32 | 连续失败多少条停训练（0 不停） |
 | `PRL_REROLL_TIMEOUT` | 0（不限） | 一次分支的秒数上限，超时就不加这条 |
 | `PRL_REROLL_CONCURRENCY` | 32 | 每个 rollout worker 同时跑的分支数 |
-| `PRL_JUDGE_*`、`PRL_JUDGE_FALLBACK_MODELS` | 见判官配置 | `ask` 用的模型、key 文件、并发、备选模型 |
+| `PRL_JUDGE_*`、`PRL_JUDGE_FALLBACK_MODELS` | 见判官配置 | `ask` 用的模型、key 文件、并发（作业里 32，来自 `configs/arms/ota_judge.env`；离线检查不读 arm，是 64）、备选模型 |
 
 ## 6. 现成的 transform
 

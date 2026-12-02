@@ -253,3 +253,18 @@ def test_the_batch_check_refuses_a_trained_token_outside_every_model_call(tmp_pa
     batch[5]["weight_versions"] = [[{"version": 1, "abs_start": 2, "abs_end": 3}]]  # token 1 came from the environment
     with pytest.raises(AssertionError):
         acc.check_batch(tmp_path, 0)
+
+
+def test_signed_atlas_is_refused_under_ppo_whatever_arm_runs_it() -> None:
+    """Its own arm refuses PPO (one advantage sign per trial), and so must any arm that takes a TRANSFORM: a
+    `return 1` in a sourced file only ends that file, so the check belongs in the arm entered directly."""
+    for arm in ("ota_train_transform", "ota_train_smoke_transform"):
+        with pytest.raises(subprocess.CalledProcessError) as refused:
+            arm_env(arm, TRANSFORM="atlas_signed", ALGO="ppo", PRL_RUN_ID="r1", PRL_PPO_SMOKE_ROLLOUTS="2")
+        assert "signed ATLAS needs one advantage sign per trial" in refused.value.stderr.decode()
+        # a chain that holds it is refused too, and another transform is not
+        with pytest.raises(subprocess.CalledProcessError):
+            arm_env(arm, TRANSFORM="rewrite+atlas_signed", ALGO="ppo", PRL_RUN_ID="r1", PRL_PPO_SMOKE_ROLLOUTS="2")
+        assert arm_env(arm, TRANSFORM="atlas", ALGO="ppo", PRL_RUN_ID="r1",
+                       PRL_PPO_SMOKE_ROLLOUTS="2")["PRL_TRANSFORM"] == "atlas"
+        assert arm_env(arm, TRANSFORM="atlas_signed", ALGO="grpo", PRL_RUN_ID="r1")["PRL_TRANSFORM"] == "atlas_signed"

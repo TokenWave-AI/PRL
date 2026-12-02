@@ -968,3 +968,32 @@ def test_a_changed_reward_keeps_the_verifiers_for_the_pass_rate(use):
     use(fix)
     kept = _run(_trial())
     assert all(s.reward == 0.0 and s.metadata["raw_reward"] == 1.0 for s in kept)
+
+
+def test_an_ask_that_is_not_awaited_fails_the_trial(use, monkeypatch):
+    """A plain def (or a forgotten await) never asks the model: the trial used to train as plain GRPO while the
+    check still passed, with only a RuntimeWarning. ask() hands out its coroutine, so core can see it unawaited."""
+    import sys
+
+    from prl.transforms import ask
+
+    ask_module = sys.modules["prl.transforms.ask"]
+
+    async def never_called():
+        raise AssertionError("the model must not be asked")
+    monkeypatch.setattr(ask_module, "_ask", lambda *a, **k: never_called())
+
+    def forgot(traj):  # a plain def: ask(...) is a coroutine nobody awaits
+        ask("hello")
+        return traj
+
+    use(forgot)
+    entry = _run(_trial())[0].metadata["prl_transform"]["chain"][0]
+    assert entry["status"] == "error" and "without await" in entry["reason"]
+
+    async def forgot_async(traj):  # async def, but the await is missing
+        ask("hello")
+        return traj
+
+    use(forgot_async)
+    assert "without await" in _run(_trial())[0].metadata["prl_transform"]["chain"][0]["reason"]

@@ -33,7 +33,7 @@
 [ATLaS: Agent Tuning via Learning Critical Steps](https://arxiv.org/abs/2503.02197)（Chen et al.，ACL 2025）：判官从轨迹里挑出关键步，只学关键步，其余步不学：
 
 ```python
-# transforms/atlas.py   运行时：TRANSFORM=atlas
+# transforms/atlas.py（简化版）   运行时：TRANSFORM=atlas
 from prl.algo import labeler
 from prl.transforms import Trajectory
 
@@ -95,6 +95,8 @@ PRL_SITE=mysite TRANSFORM=atlas bash scripts/quickstart.sh
 |---|---|---|
 | 改推理 / 命令 / 终端输出 | `step.edit_thinking(old, new)`、`step.set_command({...})`、`step.set_terminal("...")` | 只重新编码改动的部分；改写的文字可以只做上下文、不进 loss |
 | 删掉整轮 | `step.delete()` | |
+
+被 context summary 切开的轨迹同样不能改写：请先检查 `traj.split`。
 
 ### Reroll：从这一步再试一次
 
@@ -205,7 +207,7 @@ PRL_SITE=mysite PRL_SANDBOX_SMOKE_ONLY=1 bash scripts/setup/build_sandboxes.sh
 PRL_SITE=mysite bash scripts/quickstart.sh
 ```
 
-前面加 `DRY_RUN=1` 时只打印调度器命令、不提交。队列比较挤的话，可以用 `QUEUE=<队列>` 换一个队列（短的 debug 队列请再加 `ELAPSE=01:00:00`）。
+前面加 `DRY_RUN=1` 时只打印调度器命令、不提交。队列比较挤的话，可以用 `QUEUE=<队列>` 换一个队列（短的 debug 队列请再加 `ELAPSE=01:00:00`；适用于 PBS、PJM 站点，`local` 站点没有队列）。
 
 **7. 看第一次更新**，在这次运行的 `train.log` 里（第 6 步打印的路径）：
 
@@ -232,17 +234,17 @@ PRL_SITE=mysite bash scripts/quickstart.sh                 # 在集群上，同�
 **① 写一个函数。** 在 `transforms/my_transform.py` 里写一个同名函数（文件名、函数名、运行时的名字三处一致）：
 
 ```python
-def my_transform(traj, **params):
+def my_transform(traj, threshold: float = 0.5):
     for step in traj.steps:
         ...                 # 读这一步，决定它学多少 / 学什么 / 要不要重来（见上面的"函数里能动什么"）
     return traj             # 什么都不改 = 原生 GRPO
 ```
 
-- **输入** `traj`：一条跑完、打过分的轨迹。`traj.task` 是题目的 prompt（harness 的整段第一条 prompt，题目在里面），`traj.reward` 是测试分数（0 / 1），`traj.steps`
+- **输入** `traj`：一条跑完、打过分的轨迹。`traj.task` 是题目的 prompt（harness 的整段第一条 prompt，题目在里面），`traj.reward` 是测试分数（0–1，可写），`traj.steps`
   是每一轮（一轮 = 一次模型调用），每一步有 `step.thinking`、`step.command`、`step.terminal`（执行后的终端输出）。
 - **输出**：同一个 `traj`，你在步骤上做的标记就是输出。
-- **参数**：函数的关键字参数就是运行时配置（`PRL_TRANSFORM_ARGS='{"other_weight": 0.3}'`）。
-- 要问模型时写成 `async def`，用 `await ask(...)`（`from prl.transforms import ask`）；不问模型就写普通函数。一条轨迹调用一次。
+- **参数**：函数的关键字参数就是运行时配置（`PRL_TRANSFORM_ARGS='{"threshold": 0.3}'`）。请逐个写出参数名：拼错的名字会在检查里报错，写成 `**params` 则会被静默接受。
+- 要问模型时写成 `async def`，用 `await ask(...)`（`from prl.transforms import ask`；没有 await 的 `ask` 会让检查失败）；不问模型就写普通函数。一条轨迹调用一次。
 
 **② 先在录好的轨迹上试（不需要 GPU）。** 仓库带了 8 条真实训练轨迹，这个检查会在上面运行你的函数（包括问模型），并把每个决定写进输出目录。用 Python ≥ 3.10，在仓库根目录：
 
@@ -250,10 +252,10 @@ def my_transform(traj, **params):
 python3 -m venv .venv && . .venv/bin/activate && pip install -e '.[check]'
 hf download Qwen/Qwen3.5-9B tokenizer.json --local-dir tokenizer   # 模型的 tokenizer
 PRL_TRANSFORM=my_transform MODEL_HF_DIR=tokenizer \
-PRL_TRANSFORM_CHECK_OUT=/tmp/check python -m prl.transforms.check
+PRL_TRANSFORM_CHECK_OUT=/tmp/check_$(date +%s) python -m prl.transforms.check   # 每次一个新的空目录
 ```
 
-终端里每条轨迹一行，最后一行是 `passed`（否则是 `FAILED` 和原因）；输出目录里每条轨迹的 `transform.json` 记录了你的函数改了什么。函数要问模型的话，会用站点配置里的判官：请在下载完 tokenizer 之后运行 `set -a; source configs/sites/mysite.env; set +a`。输出的详细说明见 [`transforms/README.zh-CN.md`](transforms/README.zh-CN.md#离线检查一个函数)。
+终端里每条轨迹一行，最后一行是 `passed`（否则是 `FAILED` 和原因）；输出目录里每条轨迹的 `transform.json` 记录了你的函数改了什么。函数要问模型的话，会用站点配置里的判官：请在下载完 tokenizer 之后运行 `set -a; source configs/sites/mysite.env; set +a`（站点配置把 `HF_HOME` 指向集群上的缓存，先 source 会让下载失败）。输出的详细说明见 [`transforms/README.zh-CN.md`](transforms/README.zh-CN.md#离线检查一个函数)。
 
 **③ 训练 + 评测：**
 
