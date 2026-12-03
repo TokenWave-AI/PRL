@@ -157,7 +157,7 @@ Every run trains Qwen3.5-9B on OpenThoughts-Agent-v1-RL and evaluates it on Open
 
 The rows without a transform, on the quick start's site profile: Baseline `CHAIN=eval_base`, GRPO `CHAIN=train_eval ARM=ota_train_full_noturncap_b32 PRL_RUN_ID=grpo`, PPO `CHAIN=smoke_ppo TRANSFORM=atlas PRL_RUN_ID=ppo_smoke` once (the smoke tries a transform; its receipt then serves any), then `CHAIN=train_eval ARM=ota_train_full_ppo_b32 ALGO=ppo PRL_RUN_ID=ppo` (each with `bash scripts/submit.sh`; GRPO uses the quick start's smoke receipt).
 
-Reweight, Rewrite and Reroll all train end to end in a full run; how best to use a teacher's rewrites and branches is still wide open, and we encourage you to explore more ideas on top of this.
+Reweight, Rewrite and Reroll all train end to end in a full run; how best to use a teacher's rewrites is still wide open, and we encourage you to explore more ideas on top of this.
 
 ## Quick start
 
