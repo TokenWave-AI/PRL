@@ -4,8 +4,6 @@
   <a href="https://tokenwave.ai/"><img src="assets/brand/logo-tokenwave.png" alt="TokenWave" height="44"></a>
   &nbsp;&nbsp;
   <a href="https://github.com/hiyouga/LlamaFactory"><img src="assets/brand/logo-llamafactory.png" alt="LlamaFactory" height="44"></a>
-  &nbsp;&nbsp;
-  <a href="https://radixark.com/"><img src="assets/brand/logo-radixark.png" alt="RadixArk" height="44"></a>
 </p>
 
 # PRL: Programmable Reinforcement Learning for Agents
@@ -353,6 +351,4 @@ PRL 以 [Apache License 2.0](LICENSE) 发布，与 Miles 相同。
   <a href="https://tokenwave.ai/"><img src="assets/brand/logo-tokenwave.png" alt="TokenWave" height="28"></a>
   &nbsp;
   <a href="https://github.com/hiyouga/LlamaFactory"><img src="assets/brand/logo-llamafactory.png" alt="LlamaFactory" height="28"></a>
-  &nbsp;
-  <a href="https://radixark.com/"><img src="assets/brand/logo-radixark.png" alt="RadixArk" height="28"></a>
 </p>
